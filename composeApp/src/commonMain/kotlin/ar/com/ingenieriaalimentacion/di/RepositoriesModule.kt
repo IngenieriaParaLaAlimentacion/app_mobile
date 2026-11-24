@@ -132,7 +132,14 @@ val repositoriesModule = module {
         SubjectHistoryRepositoryImpl(lifecycle = get(), api = get(), cache = get(), queue = get(), json = get(named("auth")))
     }
     single<MeasurementHistoryRepository> {
-        MeasurementHistoryRepositoryImpl(lifecycle = get(), api = get(), cache = get(), queue = get(), json = get(named("auth")))
+        MeasurementHistoryRepositoryImpl(
+            lifecycle = get(),
+            api = get(),
+            cache = get(),
+            queue = get(),
+            json = get(named("auth")),
+            now = { Clock.System.now().toEpochMilliseconds() },
+        )
     }
     single<SurveyLocalStore> {
         DefaultSurveyLocalStore(

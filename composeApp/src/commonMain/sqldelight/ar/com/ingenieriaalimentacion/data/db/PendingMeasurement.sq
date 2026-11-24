@@ -17,7 +17,9 @@ CREATE TABLE PendingMeasurement (
     createdAt         INTEGER NOT NULL,              -- epoch millis
     updatedAt         INTEGER NOT NULL,
     observation       TEXT,
-    ownerUserId    TEXT
+    ownerUserId       TEXT,
+    statureMethod     TEXT,
+    assessmentsJson   TEXT
 );
 
 CREATE INDEX PendingMeasurement_state ON PendingMeasurement(syncState);
@@ -27,8 +29,8 @@ CREATE INDEX PendingMeasurement_owner_state ON PendingMeasurement(ownerUserId, s
 insert:
 INSERT INTO PendingMeasurement(localId, subjectId, subjectName, subjectLastName, subjectDni,
     establishmentId, establishmentName, weightKg, heightCm, measuredAt, syncState, errorMessage,
-    attemptCount, bmi, alertsJson, createdAt, updatedAt, observation, ownerUserId)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    attemptCount, bmi, alertsJson, createdAt, updatedAt, observation, ownerUserId, statureMethod, assessmentsJson)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 selectAll:
 SELECT * FROM PendingMeasurement WHERE ownerUserId = :ownerUserId ORDER BY createdAt DESC;
@@ -43,8 +45,10 @@ markState:
 UPDATE PendingMeasurement SET syncState = ?, updatedAt = ? WHERE ownerUserId = :ownerUserId AND localId = :localId;
 
 markSynced:                                          -- 201/200: persist bmi + alerts, clear error
-UPDATE PendingMeasurement SET syncState = 'SYNCED', bmi = ?, alertsJson = ?, errorMessage = NULL,
-    updatedAt = ? WHERE ownerUserId = :ownerUserId AND localId = :localId;
+UPDATE PendingMeasurement
+SET syncState = 'SYNCED', bmi = :bmi, alertsJson = :alertsJson, assessmentsJson = :assessmentsJson,
+    statureMethod = COALESCE(:serverStatureMethod, statureMethod), errorMessage = NULL, updatedAt = :updatedAt
+WHERE ownerUserId = :ownerUserId AND localId = :localId;
 
 bumpRetry:                                           -- transient 401/network: stay PENDING, count attempt
 UPDATE PendingMeasurement SET syncState = 'PENDING', attemptCount = attemptCount + 1,

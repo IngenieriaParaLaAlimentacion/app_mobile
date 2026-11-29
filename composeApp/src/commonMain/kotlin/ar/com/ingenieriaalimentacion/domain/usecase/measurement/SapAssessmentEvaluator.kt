@@ -107,7 +107,7 @@ internal class SapAssessmentEvaluator(private val ruleSet: SapRuleSet) {
         val value = when (indicator) {
             MeasurementIndicator.WeightForAge -> measurement.weightKg
             MeasurementIndicator.BmiForAge -> if (measurement.heightCm > 0.0) measurement.bmi() else Double.NaN
-            else -> statureValue(measurement, indicator, ref) ?: return indicator.insufficient(ref.referenceVersion)
+            else -> statureValue(measurement, ref) ?: return indicator.insufficient(ref.referenceVersion)
         }
         if (!value.isFinite() || value <= 0.0) return indicator.insufficient(ref.referenceVersion)
         val z = score(value, row, ref.formula)
@@ -121,13 +121,10 @@ internal class SapAssessmentEvaluator(private val ruleSet: SapRuleSet) {
 
     private fun statureValue(
         measurement: NewMeasurement,
-        indicator: MeasurementIndicator,
         reference: SapReference,
     ): Double? {
-        val method = measurement.statureMethod?.wire
-        if (indicator == MeasurementIndicator.LengthForAge && method == null) return null
-        val recorded = method ?: "standing"
-        if (reference.statureMethod == null || recorded == reference.statureMethod) return measurement.heightCm
+        val recorded = measurement.statureMethod?.wire
+        if (recorded == null || recorded == reference.statureMethod) return measurement.heightCm
         return reference.alternateMethodOffsetCm?.let { measurement.heightCm + it }
     }
 

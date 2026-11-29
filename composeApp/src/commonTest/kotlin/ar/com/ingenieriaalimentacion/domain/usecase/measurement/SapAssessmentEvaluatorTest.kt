@@ -64,13 +64,14 @@ class SapAssessmentEvaluatorTest {
     }
 
     @Test
-    fun unknownHistoricalPostureDoesNotBlockWeight() {
+    fun unknownHistoricalPostureUsesTheAgeReference() {
         val before = Instant.parse("2026-06-12T02:59:00Z")
         val original = measurement(subject(LocalDate(2024, 6, 12)), before, weight = 8.0, height = 80.0)
         val results = evaluator.evaluate(original, before.argentinaDay()).associateBy { it.indicator }
         val length = results.getValue(MeasurementIndicator.LengthForAge)
         val weight = results.getValue(MeasurementIndicator.WeightForAge)
-        assertEquals(AssessmentStatus.InsufficientData, length.status)
+        assertEquals(AssessmentStatus.Evaluated, length.status)
+        assertEquals(0.0, length.zScore)
         assertNull(length.alert)
         assertEquals(AssessmentStatus.Evaluated, weight.status)
         assertEquals(-2.0, weight.zScore)

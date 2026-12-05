@@ -1,16 +1,20 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_outflow
 
 import ar.com.ingenieriaalimentacion.core.validation.TextFieldState
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodCategory
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowCategory
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodStockItem
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentWithStatus
 
 const val MAX_OUTFLOW_COMMENTS = 500
 
+/** One line: [quantity] is typed in [measure], which starts as the food's base unit. */
 data class FoodOutflowLine(
     val stock: FoodStockItem,
     val quantity: TextFieldState = TextFieldState(),
+    val measure: EntryMeasure = stock.unit.baseMeasure,
 )
 
 data class AvailableStockState(

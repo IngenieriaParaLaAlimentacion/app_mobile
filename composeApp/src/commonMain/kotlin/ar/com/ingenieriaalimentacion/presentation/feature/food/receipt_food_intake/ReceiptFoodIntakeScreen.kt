@@ -41,8 +41,10 @@ import ar.com.ingenieriaalimentacion.core.design_system.components.scaffold.AlSc
 import ar.com.ingenieriaalimentacion.core.design_system.components.top_app_bar.AlBackTopAppBar
 import ar.com.ingenieriaalimentacion.core.design_system.theme.AlTheme
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.IntakeProvenanceFields
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.MeasureQuantityField
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptPhoto
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import com.komoui.components.Spinner
 import ingenieria_alimentacion.composeapp.generated.resources.Res
 import ingenieria_alimentacion.composeapp.generated.resources.ic_mingcute_delete
@@ -257,12 +259,23 @@ private fun ReviewForm(state: ReceiptFoodIntakeState, photo: ReceiptPhoto?,
                     onClick = { onAction(ReceiptFoodIntakeAction.LineRemoved(line.id)) },
                     tint = AlTheme.colors.textMuted, enabled = editable)
             }
-            AlInput(label = "Cantidad (${line.food?.unit?.shortLabel ?: "elegí alimento"})",
-                value = line.quantity.value,
-                onValueChange = { onAction(ReceiptFoodIntakeAction.QuantityChanged(line.id, it)) },
-                onFocusChange = { onAction(ReceiptFoodIntakeAction.QuantityFocusChanged(line.id, it)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                error = line.quantity.displayError, enabled = editable && line.food != null)
+            val food = line.food
+            if (food == null) {
+                AlInput(label = "Cantidad (elegí alimento)", value = line.quantity.value,
+                    onValueChange = {}, error = line.quantity.displayError, enabled = false)
+            } else {
+                MeasureQuantityField(
+                    value = line.quantity.value,
+                    error = line.quantity.displayError,
+                    measure = line.measure ?: food.unit.baseMeasure,
+                    baseUnit = food.unit,
+                    measures = food.measures,
+                    enabled = editable,
+                    onValueChange = { onAction(ReceiptFoodIntakeAction.QuantityChanged(line.id, it)) },
+                    onFocusChange = { onAction(ReceiptFoodIntakeAction.QuantityFocusChanged(line.id, it)) },
+                    onMeasureSelected = { onAction(ReceiptFoodIntakeAction.MeasureSelected(line.id, it)) },
+                )
+            }
             AlButton(onClick = { onAction(ReceiptFoodIntakeAction.LineConfirmed(line.id)) },
                 variant = if (line.reviewed) AlButtonVariant.Default else AlButtonVariant.Outline,
                 enabled = editable && line.food != null) {

@@ -1,7 +1,9 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.receipt_food_intake
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
+import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntake
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
@@ -41,6 +43,13 @@ import kotlin.test.assertTrue
 class ReceiptFoodIntakeViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val food = Food("f1", "A1", "Arroz", FoodUnit.Kilogramos, "Cereales")
+    private val foodWithMeasures = food.copy(
+        measures = listOf(
+            FoodMeasure(EntryMeasure.Kilogramos, "1"),
+            FoodMeasure(EntryMeasure.Gramos, "0.001"),
+            FoodMeasure(EntryMeasure.Taza, "0.2"),
+        ),
+    )
     private val photo = processedReceiptPhoto(byteArrayOf(
         'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
         0, 0, 0, 0, 'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
@@ -292,6 +301,78 @@ class ReceiptFoodIntakeViewModelTest {
         f.vm.onAction(ReceiptFoodIntakeAction.Submit)
         assertFalse(f.vm.state.value.lines.single().reviewed)
         assertTrue(f.repo.confirms.isEmpty())
+    }
+
+    @Test fun printedMeasureIsKeptWhenTheFoodAdvertisesIt() = runTest(dispatcher) {
+        val f = fixture()
+        f.catalog.foodResult = Result.success(foodWithMeasures)
+        f.repo.proposal = Result.success(ReceiptProposal("e1", listOf(matchedLine()), null))
+        advanceUntilIdle(); f.vm.pick(); f.vm.onAction(ReceiptFoodIntakeAction.Analyze); advanceUntilIdle()
+        val line = f.vm.state.value.lines.single()
+        assertEquals(EntryMeasure.Gramos, line.measure)
+        assertEquals("500", line.quantity.value)
+
+        f.vm.onAction(ReceiptFoodIntakeAction.LineConfirmed(line.id))
+        selectChoices(f.vm)
+        f.vm.onAction(ReceiptFoodIntakeAction.Submit); advanceUntilIdle()
+        val item = f.repo.confirms.single().first.items.single()
+        assertEquals("500", item.quantity)
+        assertEquals(EntryMeasure.Gramos, item.measure)
+    }
+
+    @Test fun printedMeasureFallsBackToTheBaseUnitWithoutMeasures() = runTest(dispatcher) {
+        val f = fixture()
+        f.repo.proposal = Result.success(ReceiptProposal("e1", listOf(matchedLine()), null))
+        advanceUntilIdle(); f.vm.pick(); f.vm.onAction(ReceiptFoodIntakeAction.Analyze); advanceUntilIdle()
+        val line = f.vm.state.value.lines.single()
+        assertEquals(EntryMeasure.Kilogramos, line.measure)
+        assertEquals("0.5", line.quantity.value)
+
+        f.vm.onAction(ReceiptFoodIntakeAction.LineConfirmed(line.id))
+        selectChoices(f.vm)
+        f.vm.onAction(ReceiptFoodIntakeAction.Submit); advanceUntilIdle()
+        assertNull(f.repo.confirms.single().first.items.single().measure)
+    }
+
+    @Test fun selectingAMeasureInvalidatesReview() = runTest(dispatcher) {
+        val f = fixture()
+        f.catalog.foodResult = Result.success(foodWithMeasures)
+        f.repo.proposal = Result.success(ReceiptProposal("e1", listOf(matchedLine()), null))
+        advanceUntilIdle(); f.vm.pick(); f.vm.onAction(ReceiptFoodIntakeAction.Analyze); advanceUntilIdle()
+        val id = f.vm.state.value.lines.single().id
+        f.vm.onAction(ReceiptFoodIntakeAction.LineConfirmed(id))
+        assertTrue(f.vm.state.value.lines.single().reviewed)
+
+        f.vm.onAction(ReceiptFoodIntakeAction.MeasureSelected(id, EntryMeasure.Taza))
+
+        val line = f.vm.state.value.lines.single()
+        assertEquals(EntryMeasure.Taza, line.measure)
+        assertFalse(line.reviewed)
+    }
+
+    @Test fun unconvertibleFailureMarksTheLineAndIsNotRetryable() = runTest(dispatcher) {
+        val f = fixture()
+        f.catalog.foodResult = Result.success(foodWithMeasures)
+        f.repo.proposal = Result.success(ReceiptProposal("e1", listOf(matchedLine()), null))
+        f.repo.confirmation = Result.failure(
+            ReceiptFailure(ReceiptError.UnconvertibleQuantity, foodId = food.id, roundsToZero = true),
+        )
+        advanceUntilIdle(); f.vm.pick(); f.vm.onAction(ReceiptFoodIntakeAction.Analyze); advanceUntilIdle()
+        val id = f.vm.state.value.lines.single().id
+        f.vm.onAction(ReceiptFoodIntakeAction.LineConfirmed(id))
+        selectChoices(f.vm)
+        f.vm.onAction(ReceiptFoodIntakeAction.Submit); advanceUntilIdle()
+
+        val state = f.vm.state.value
+        val line = state.lines.single()
+        assertFalse(line.reviewed)
+        assertEquals(
+            "Equivale a menos de 0,001 kg. Ingresá más cantidad o elegí otra medida.",
+            line.quantity.displayError,
+        )
+        assertEquals(ReceiptError.UnconvertibleQuantity, state.submitFailureKind)
+        f.vm.onAction(ReceiptFoodIntakeAction.ReviseAfterFailure)
+        assertFalse(f.vm.state.value.submissionLocked)
     }
 
     @Test fun editingFoodOrQuantityInvalidatesReview() = runTest(dispatcher) {

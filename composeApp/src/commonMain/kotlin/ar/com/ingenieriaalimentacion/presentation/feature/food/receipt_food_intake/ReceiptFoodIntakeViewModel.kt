@@ -9,15 +9,15 @@ import ar.com.ingenieriaalimentacion.core.validation.onChange
 import ar.com.ingenieriaalimentacion.core.validation.onFocus
 import ar.com.ingenieriaalimentacion.core.validation.showError
 import ar.com.ingenieriaalimentacion.data.network.connectivity.ConnectivityObserver
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
-import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntake
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntakeLine
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptFailure
-import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptLine
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptPhoto
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptSource
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.profile.CurrentEstablishmentResult
 import ar.com.ingenieriaalimentacion.domain.repository.FoodCatalogRepository
 import ar.com.ingenieriaalimentacion.domain.usecase.food.ConfirmReceiptIntakeUseCase
@@ -25,9 +25,16 @@ import ar.com.ingenieriaalimentacion.domain.usecase.food.ProposeReceiptIntakeUse
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.ResolveCurrentEstablishmentUseCase
 import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
 import ar.com.ingenieriaalimentacion.domain.util.MAX_INTEGER_QUANTITY
-import ar.com.ingenieriaalimentacion.domain.util.exactReceiptPrefill
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeIntegerInput
+import ar.com.ingenieriaalimentacion.domain.util.ReceiptMeasurePrefill
+import ar.com.ingenieriaalimentacion.domain.util.receiptMeasurePrefill
 import ar.com.ingenieriaalimentacion.domain.util.sanitizeQuantityInput
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.carryQuantityAcross
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionRule
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.sanitizeForMeasure
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.unconvertibleLineMessage
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.wireMeasure
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withServerError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -126,16 +133,29 @@ class ReceiptFoodIntakeViewModel(
             ReceiptFoodIntakeAction.SearchRetry -> if (editable()) viewModelScope.launch { search(state.value.search.query) }
             is ReceiptFoodIntakeAction.FoodPicked -> if (editable()) pickFood(action.lineId, action.food)
             is ReceiptFoodIntakeAction.QuantityChanged -> if (editable()) updateLine(action.lineId) { line ->
-                val food = line.food
-                val value = if (food?.unit == FoodUnit.Unidades) sanitizeIntegerInput(action.value)
-                    else sanitizeQuantityInput(action.value)
-                line.copy(quantity = line.quantity.onChange(value, quantityValidator(food?.unit)), reviewed = false)
+                val value = line.measure?.let { sanitizeForMeasure(action.value, it) }
+                    ?: sanitizeQuantityInput(action.value)
+                line.copy(quantity = line.quantity.onChange(value, quantityValidator(line)), reviewed = false)
             }
             is ReceiptFoodIntakeAction.QuantityFocusChanged -> if (editable()) updateLine(action.lineId) { line ->
-                line.copy(quantity = line.quantity.onFocus(action.focused, quantityValidator(line.food?.unit)))
+                line.copy(quantity = line.quantity.onFocus(action.focused, quantityValidator(line)))
+            }
+            is ReceiptFoodIntakeAction.MeasureSelected -> if (editable()) updateLine(action.lineId) { line ->
+                val food = line.food
+                if (food == null || !isSelectable(action.measure, food.unit, food.measures)) {
+                    line
+                } else {
+                    val next = line.copy(measure = action.measure, reviewed = false)
+                    next.copy(
+                        quantity = next.quantity.onChange(
+                            carryQuantityAcross(line.quantity.value, action.measure),
+                            quantityValidator(next),
+                        ),
+                    )
+                }
             }
             is ReceiptFoodIntakeAction.LineConfirmed -> if (editable()) updateLine(action.lineId) { line ->
-                val validated = line.quantity.showError(quantityValidator(line.food?.unit))
+                val validated = line.quantity.showError(quantityValidator(line))
                 line.copy(quantity = validated, reviewed = line.food != null && validated.isValid)
             }
             is ReceiptFoodIntakeAction.LineRemoved -> if (editable()) {
@@ -227,11 +247,13 @@ class ReceiptFoodIntakeViewModel(
                     val rows = proposal.lines.map { line ->
                         val food = line.matchedFoodId?.let { id -> catalog.getFood(id).getOrNull() }
                         if (token != generation) return@launch
+                        val prefill = prefillFor(line.rawQuantity, line.rawUnitText, food)
                         ReceiptReviewLine(
                             id = nextLineId++, description = line.description,
                             rawQuantity = line.rawQuantity, rawUnitText = line.rawUnitText,
                             food = food,
-                            quantity = TextFieldState(value = prefillQuantity(line, food)),
+                            quantity = TextFieldState(value = prefill?.quantity.orEmpty()),
+                            measure = prefill?.measure ?: food?.unit?.baseMeasure,
                             resolutionError = if (line.matchedFoodId != null && food == null)
                                 "No se pudo cargar el alimento. Buscalo en el catálogo." else null,
                         )
@@ -253,7 +275,7 @@ class ReceiptFoodIntakeViewModel(
     private fun pickFood(lineId: Int, candidate: Food) {
         selectionJobs.remove(lineId)?.cancel()
         updateLine(lineId) { it.copy(food = null, quantity = TextFieldState(), reviewed = false,
-            resolutionError = null) }
+            resolutionError = null, measure = null) }
         _state.update { it.copy(search = it.search.cleared(), searchLineId = null) }
         query.value = ""
         val token = generation
@@ -261,9 +283,12 @@ class ReceiptFoodIntakeViewModel(
             val result = catalog.getFood(candidate.id)
             if (token != generation || state.value.lines.none { it.id == lineId }) return@launch
             result.fold(
-                onSuccess = { food -> updateLine(lineId) { line -> line.copy(food = food,
-                    quantity = TextFieldState(value = exactReceiptPrefill(line.rawQuantity, line.rawUnitText, food.unit).orEmpty()),
-                    reviewed = false, resolutionError = null) } },
+                onSuccess = { food -> updateLine(lineId) { line ->
+                    val prefill = prefillFor(line.rawQuantity, line.rawUnitText, food)
+                    line.copy(food = food,
+                        quantity = TextFieldState(value = prefill?.quantity.orEmpty()),
+                        measure = prefill?.measure ?: food.unit.baseMeasure,
+                        reviewed = false, resolutionError = null) } },
                 onFailure = { if (it is CancellationException) throw it
                     updateLine(lineId) { line -> line.copy(resolutionError =
                         "No se pudo cargar el alimento. Buscalo en el catálogo.") } },
@@ -308,7 +333,7 @@ class ReceiptFoodIntakeViewModel(
             comments = current.comments.showError(commentsValidator),
             originError = if (current.originType == null) "Seleccioná el origen del alimento." else null,
             recurrenceError = if (current.isRecurring == null) "Seleccioná el tipo de aporte." else null,
-            lines = current.lines.map { it.copy(quantity = it.quantity.showError(quantityValidator(it.food?.unit))) },
+            lines = current.lines.map { it.copy(quantity = it.quantity.showError(quantityValidator(it))) },
         )
         _state.value = validated
         if (!validated.date.isValid || !validated.comments.isValid ||
@@ -325,7 +350,14 @@ class ReceiptFoodIntakeViewModel(
             comments = validated.comments.value.trim().ifBlank { null },
             originType = requireNotNull(validated.originType),
             isRecurring = requireNotNull(validated.isRecurring),
-            items = validated.lines.map { NewFoodIntakeLine(it.food!!.id, it.quantity.value.trimEnd('.')) },
+            items = validated.lines.map {
+                val food = it.food!!
+                NewFoodIntakeLine(
+                    foodId = food.id,
+                    quantity = it.quantity.value.trimEnd('.'),
+                    measure = wireMeasure(it.measure ?: food.unit.baseMeasure, food.unit, food.measures),
+                )
+            },
         )
         pending = Pending(intake, validated.source, captured)
         sendPending(pending!!)
@@ -340,11 +372,30 @@ class ReceiptFoodIntakeViewModel(
                     destination = ReceiptFoodIntakeDestination.Saved) } },
                 onFailure = { failure ->
                     if (failure is CancellationException) throw failure
+                    val receiptFailure = failure as? ReceiptFailure
                     _state.update { it.copy(isSubmitting = false,
-                        submitFailureKind = (failure as? ReceiptFailure)?.kind ?: ReceiptError.Retryable,
-                        error = failure.userMessage()) }
+                        submitFailureKind = receiptFailure?.kind ?: ReceiptError.Retryable,
+                        error = failure.userMessage(),
+                        lines = it.lines.markUnconvertible(receiptFailure)) }
                 },
             )
+        }
+    }
+
+    private fun List<ReceiptReviewLine>.markUnconvertible(failure: ReceiptFailure?): List<ReceiptReviewLine> {
+        if (failure?.kind != ReceiptError.UnconvertibleQuantity) return this
+        return map { line ->
+            val food = line.food
+            if (food == null || food.id != failure.foodId) {
+                line
+            } else {
+                line.copy(
+                    reviewed = false,
+                    quantity = line.quantity.withServerError(
+                        unconvertibleLineMessage(food.unit, failure.roundsToZero),
+                    ),
+                )
+            }
         }
     }
 
@@ -352,8 +403,8 @@ class ReceiptFoodIntakeViewModel(
     fun previewPhoto(): ReceiptPhoto? = photo
     fun clearDestination() = _state.update { it.copy(destination = null) }
 
-    private fun prefillQuantity(line: ReceiptLine, food: Food?): String =
-        food?.let { exactReceiptPrefill(line.rawQuantity, line.rawUnitText, it.unit) }.orEmpty()
+    private fun prefillFor(rawQuantity: String?, rawUnitText: String?, food: Food?): ReceiptMeasurePrefill? =
+        food?.let { receiptMeasurePrefill(rawQuantity, rawUnitText, it.unit, it.measures) }
 
     private val integerValidator: Validator = Rules.of(
         Rules.required("Ingresá la cantidad."),
@@ -368,10 +419,14 @@ class ReceiptFoodIntakeViewModel(
             else -> null
         }
     }
-    private fun quantityValidator(unit: FoodUnit?) = when (unit) {
-        FoodUnit.Unidades -> integerValidator
-        FoodUnit.Kilogramos, FoodUnit.Litros -> decimalValidator
-        null -> { _: String -> "Elegí un alimento." }
+    // Keyed on the line's selected measure, exactly like the manual intake.
+    private fun quantityValidator(line: ReceiptReviewLine): Validator {
+        val food = line.food ?: return { _: String -> "Elegí un alimento." }
+        val measure = line.measure ?: food.unit.baseMeasure
+        return Rules.of(
+            if (measure == EntryMeasure.Unidades) integerValidator else decimalValidator,
+            conversionRule(measure, food.unit, food.measures),
+        )
     }
     private val commentsValidator: Validator = Rules.of(Rules.maxLength(500, "Máximo 500 caracteres."))
     private val dateValidator: Validator = { raw ->
@@ -409,6 +464,8 @@ private fun Throwable.userMessage(): String = when ((this as? ReceiptFailure)?.k
     ReceiptError.EstablishmentNotFound -> "El establecimiento seleccionado ya no existe."
     ReceiptError.FoodNotFound -> "Un alimento ya no está en el catálogo. Revisá las líneas."
     ReceiptError.InvalidData -> "Revisá la fecha, los alimentos y las cantidades."
+    ReceiptError.UnconvertibleQuantity ->
+        "Una cantidad no se puede convertir a la unidad del alimento. Revisá la línea marcada."
     ReceiptError.Unauthorized -> "Tu sesión venció. Volvé a ingresar."
     ReceiptError.Retryable, null -> "No se pudo completar. Reintentá con este mismo recibo."
 }

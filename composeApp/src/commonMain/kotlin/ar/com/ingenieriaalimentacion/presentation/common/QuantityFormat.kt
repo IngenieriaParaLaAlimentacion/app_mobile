@@ -1,6 +1,8 @@
 package ar.com.ingenieriaalimentacion.presentation.common
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EnteredQuantity
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 
 /**
  * Renders a server `numeric(10,3)` quantity — carried as an exact decimal **string** — in Spanish:
@@ -35,3 +37,19 @@ fun formatQuantity(raw: String): String {
 /** `"0.750"` + kilogramos → `"0,75 kg"`. The unit suffix reuses [FoodUnit.shortLabel]. */
 fun formatQuantityWithUnit(raw: String, unit: FoodUnit): String =
     "${formatQuantity(raw)} ${unit.shortLabel}"
+
+/** "3 u", "500 g", "2 tazas", "1 cucharada": what the user typed, as typed. */
+fun formatEnteredQuantity(entered: EnteredQuantity): String {
+    val number = formatQuantity(entered.quantity)
+    return "$number ${entered.measure.unitTextFor(number)}"
+}
+
+/**
+ * A persisted line: "3 u (0,6 kg)" when it was typed in another measure, else "0,6 kg". The base
+ * amount is always shown, since it is what moved the stock.
+ */
+fun formatLineQuantity(quantity: String, unit: FoodUnit, entered: EnteredQuantity?): String {
+    val base = formatQuantityWithUnit(quantity, unit)
+    if (entered == null || entered.measure == unit.baseMeasure) return base
+    return "${formatEnteredQuantity(entered)} ($base)"
+}

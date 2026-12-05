@@ -1,9 +1,11 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_intake
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeError
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeFailure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
+import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodSearchResult
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentStatus
@@ -43,6 +45,14 @@ class CreateFoodIntakeViewModelTest {
 
     private val pollo = Food("f-1", "C1", "Pollo, pechuga sin piel, crudo", FoodUnit.Kilogramos, "Carnes")
     private val huevo = Food("f-2", "C2", "Huevo de gallina, entero, crudo", FoodUnit.Unidades, "Huevos")
+    private val papa = Food(
+        "f-3", "C3", "Papa, cruda", FoodUnit.Kilogramos, "Verduras",
+        measures = listOf(
+            FoodMeasure(EntryMeasure.Kilogramos, "1"),
+            FoodMeasure(EntryMeasure.Gramos, "0.001"),
+            FoodMeasure(EntryMeasure.Unidades, "0.2"),
+        ),
+    )
 
     private val establishment = EstablishmentWithStatus(
         id = "e-1",
@@ -396,6 +406,131 @@ class CreateFoodIntakeViewModelTest {
 
         assertTrue(f.intakes.created.isEmpty())
         assertEquals("Máximo $MAX_COMMENTS caracteres.", f.viewModel.state.value.comments.displayError)
+    }
+
+    @Test
+    fun `a food without measures sends no measure`() = runTest(dispatcher) {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(pollo))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(pollo.id, "10"))
+        selectChoices(f.viewModel)
+
+        f.viewModel.onAction(CreateFoodIntakeAction.Submit)
+        advanceUntilIdle()
+
+        assertNull(f.intakes.created.single().items.single().measure)
+    }
+
+    @Test
+    fun `unidades on a kg food is integer-only and is sent with its measure`() = runTest(dispatcher) {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(papa))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Unidades))
+
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(papa.id, "3.5"))
+        assertEquals("35", f.viewModel.state.value.lines.single().quantity.value)
+
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(papa.id, "3"))
+        selectChoices(f.viewModel)
+        f.viewModel.onAction(CreateFoodIntakeAction.Submit)
+        advanceUntilIdle()
+
+        val item = f.intakes.created.single().items.single()
+        assertEquals("3", item.quantity)
+        assertEquals(EntryMeasure.Unidades, item.measure)
+    }
+
+    @Test
+    fun `selecting the base measure again sends no measure`() = runTest(dispatcher) {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(papa))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Gramos))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Kilogramos))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(papa.id, "2"))
+        selectChoices(f.viewModel)
+
+        f.viewModel.onAction(CreateFoodIntakeAction.Submit)
+        advanceUntilIdle()
+
+        assertNull(f.intakes.created.single().items.single().measure)
+    }
+
+    @Test
+    fun `a quantity that rounds to zero in the base unit is a line error`() = runTest(dispatcher) {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(papa))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Gramos))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(papa.id, "0.4"))
+        selectChoices(f.viewModel)
+
+        f.viewModel.onAction(CreateFoodIntakeAction.Submit)
+        advanceUntilIdle()
+
+        assertTrue(f.intakes.created.isEmpty())
+        assertEquals(
+            "Equivale a menos de 0,001 kg. Ingresá más cantidad o elegí otra medida.",
+            f.viewModel.state.value.lines.single().quantity.displayError,
+        )
+    }
+
+    @Test
+    fun `a measure the food does not advertise is ignored`() = runTest(dispatcher) {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(papa))
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(pollo))
+
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Taza))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(pollo.id, EntryMeasure.Gramos))
+
+        assertEquals(
+            listOf(EntryMeasure.Kilogramos, EntryMeasure.Kilogramos),
+            f.viewModel.state.value.lines.map { it.measure },
+        )
+    }
+
+    @Test
+    fun `switching to unidades clears a decimal value instead of mangling it`() = runTest(dispatcher) {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(papa))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(papa.id, "12.5"))
+
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Unidades))
+
+        assertEquals("", f.viewModel.state.value.lines.single().quantity.value)
+    }
+
+    @Test
+    fun `a 422 unconvertible marks the matching line and keeps the intake id`() = runTest(dispatcher) {
+        val f = fixture()
+        f.intakes.result = Result.failure(
+            FoodIntakeFailure(FoodIntakeError.UnconvertibleQuantity(papa.id, roundsToZero = true), null),
+        )
+        advanceUntilIdle()
+        val intakeId = f.viewModel.state.value.intakeId
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(pollo))
+        f.viewModel.onAction(CreateFoodIntakeAction.FoodPicked(papa))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(pollo.id, "1"))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineMeasureSelected(papa.id, EntryMeasure.Unidades))
+        f.viewModel.onAction(CreateFoodIntakeAction.LineQuantityChanged(papa.id, "3"))
+        selectChoices(f.viewModel)
+
+        f.viewModel.onAction(CreateFoodIntakeAction.Submit)
+        advanceUntilIdle()
+
+        val state = f.viewModel.state.value
+        assertEquals(intakeId, state.intakeId)
+        assertNull(state.lines.single { it.food.id == pollo.id }.quantity.displayError)
+        assertEquals(
+            "Equivale a menos de 0,001 kg. Ingresá más cantidad o elegí otra medida.",
+            state.lines.single { it.food.id == papa.id }.quantity.displayError,
+        )
+        assertNotNull(state.submitError)
     }
 
     @Test

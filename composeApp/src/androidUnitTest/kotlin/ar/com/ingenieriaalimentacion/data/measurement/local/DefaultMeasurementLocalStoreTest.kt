@@ -152,6 +152,7 @@ class DefaultMeasurementLocalStoreTest {
             "CREATE TABLE PendingSurveyResponseEdit (responseId TEXT NOT NULL, syncState TEXT NOT NULL)",
             0,
         )
+        driver.execute(null, "CREATE TABLE CachedActivityItem (type TEXT NOT NULL)", 0)
         AppDatabase.Schema.migrate(driver, 10L, 11L)
         AppDatabase.Schema.migrate(driver, 11L, AppDatabase.Schema.version)
         driver.executeQuery(

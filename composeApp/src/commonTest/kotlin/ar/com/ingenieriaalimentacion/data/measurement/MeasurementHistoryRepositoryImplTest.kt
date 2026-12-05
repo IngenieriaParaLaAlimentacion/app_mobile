@@ -30,6 +30,8 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
@@ -53,7 +55,7 @@ class MeasurementHistoryRepositoryImplTest {
         { "items": [$items], "total": 1, "page": $page, "page_size": 20, "total_pages": $totalPages }
     """.trimIndent()
 
-    private fun remoteMeasurementItem(id: String): String = """
+    private fun remoteMeasurementItem(id: String, bmi: Double = 24.2): String = """
         {
             "type": "measurement",
             "occurred_at": "2026-06-01T12:00:00Z",
@@ -62,7 +64,7 @@ class MeasurementHistoryRepositoryImplTest {
                 "measured_at": "2026-06-01T12:00:00Z",
                 "weight_kg": 70.0,
                 "height_cm": 170.0,
-                "bmi": 24.2,
+                "bmi": $bmi,
                 "subject": {
                     "id": "subj-1", "dni": 111, "sex": "male", "name": "Remote", "last_name": "Server",
                     "birth_date": "1990-01-01"
@@ -164,6 +166,36 @@ class MeasurementHistoryRepositoryImplTest {
     }
 
     @Test
+    fun `a slow load neither blocks a later one nor overwrites its newer cached results`() = runTest {
+        val slowStarted = CompletableDeferred<Unit>()
+        val releaseSlow = CompletableDeferred<Unit>()
+        var calls = 0
+        val activityApi = api {
+            if (++calls == 1) {
+                slowStarted.complete(Unit)
+                releaseSlow.await()
+                respondPage(this, page(remoteMeasurementItem("shared-id", bmi = 19.0)))
+            } else {
+                respondPage(this, page(remoteMeasurementItem("shared-id", bmi = 24.2)))
+            }
+        }
+        var clock = 0L
+        val repo = MeasurementHistoryRepositoryImpl(
+            activityApi, FakeActivityLocalStore(), FakeMeasurementLocalStore(), testJson, activeSessionLifecycle(),
+            now = { ++clock },
+        )
+
+        val slow = async { repo.loadPage(page = 1, pageSize = 20) }
+        slowStarted.await()
+        // Holding a lock across the request would suspend this call until the slow one finished.
+        assertEquals(24.2, repo.loadPage(page = 1, pageSize = 20).getOrThrow().items.single().bmi)
+        releaseSlow.complete(Unit)
+
+        assertEquals(19.0, slow.await().getOrThrow().items.single().bmi)
+        assertEquals(24.2, repo.observeLocalMerged().first().single().bmi)
+    }
+
+    @Test
     fun `later feed without assessment fields keeps the results stored from the upload`() = runTest {
         val stored = listOf(
             MeasurementAssessment(
@@ -171,7 +203,7 @@ class MeasurementHistoryRepositoryImplTest {
                 status = AssessmentStatus.Evaluated,
                 classification = "normal",
                 zScore = 0.4,
-                referenceVersion = "sap-test",
+                referenceVersion = "who-2006-2007",
                 alert = null,
             ),
         )

@@ -34,7 +34,10 @@ class MeasurementHistoryRepositoryImpl(
     private val lifecycle: SessionLifecycle,
     private val now: () -> Long,
 ) : MeasurementHistoryRepository {
-    private val pageLock = Mutex()
+    // Guards only the cache write, never the request: a slow page must not block other loads.
+    private val cacheLock = Mutex()
+    private var issuedLoads = 0L
+    private val writtenLoadByPage = mutableMapOf<Int, Long>()
 
     override fun observeLocalMerged(): Flow<List<MeasurementHistoryEntry>> = lifecycle.observe {
         combine(queue.observeAll(), cache.observe(ActivityItemType.MEASUREMENT)) { queued, cached ->
@@ -43,36 +46,41 @@ class MeasurementHistoryRepositoryImpl(
     }
 
     override suspend fun loadPage(page: Int, pageSize: Int): Result<MeasurementHistoryPage> = lifecycle.scoped {
-        pageLock.withLock {
-            val observedAt = now()
-            val remote = runCatching { api.list(page = page, pageSize = pageSize, type = "measurement") }
-            remote.fold(
-                onSuccess = { response ->
-                    val items = response.items.mapNotNull {
-                        (it.toParsedEntry() as? ParsedActivityItem.MeasurementEntry)?.entry
-                            ?.copy(serverObservedAtMillis = observedAt)
+        val (load, observedAt) = cacheLock.withLock { ++issuedLoads to now() }
+        val remote = runCatching { api.list(page = page, pageSize = pageSize, type = "measurement") }
+        remote.fold(
+            onSuccess = { response ->
+                val items = response.items.mapNotNull {
+                    (it.toParsedEntry() as? ParsedActivityItem.MeasurementEntry)?.entry
+                        ?.copy(serverObservedAtMillis = observedAt)
+                }
+                cacheLock.withLock {
+                    // A response that started before one already cached for this page is older:
+                    // writing it would roll the cached results back.
+                    if (load > (writtenLoadByPage[page] ?: 0L)) {
+                        writtenLoadByPage[page] = load
+                        cache.upsertPage(ActivityItemType.MEASUREMENT, items.map { it.toCachedRow() })
                     }
-                    cache.upsertPage(ActivityItemType.MEASUREMENT, items.map { it.toCachedRow() })
-                    if (page != 1) {
-                        Result.success(MeasurementHistoryPage(items, response.page, response.totalPages))
-                    } else {
-                        Result.success(MeasurementHistoryPage(merge(queuedEntries(), items), response.page, response.totalPages))
-                    }
-                },
-                onFailure = { error ->
-                    if (error is CancellationException) throw error
-                    // Offline: serve queue ∪ cache as a single self-contained page (page 1) or the
-                    // requested cached page (page > 1) instead of failing.
-                    val fallback = if (page == 1) {
-                        merge(queuedEntries(), cachedPage(1, pageSize))
-                    } else {
-                        cachedPage(page, pageSize)
-                    }
-                    if (fallback.isNotEmpty()) Result.success(MeasurementHistoryPage(fallback, page, page))
-                    else Result.failure(error)
-                },
-            )
-        }
+                }
+                if (page != 1) {
+                    Result.success(MeasurementHistoryPage(items, response.page, response.totalPages))
+                } else {
+                    Result.success(MeasurementHistoryPage(merge(queuedEntries(), items), response.page, response.totalPages))
+                }
+            },
+            onFailure = { error ->
+                if (error is CancellationException) throw error
+                // Offline: serve queue ∪ cache as a single self-contained page (page 1) or the
+                // requested cached page (page > 1) instead of failing.
+                val fallback = if (page == 1) {
+                    merge(queuedEntries(), cachedPage(1, pageSize))
+                } else {
+                    cachedPage(page, pageSize)
+                }
+                if (fallback.isNotEmpty()) Result.success(MeasurementHistoryPage(fallback, page, page))
+                else Result.failure(error)
+            },
+        )
     }
 
     /**

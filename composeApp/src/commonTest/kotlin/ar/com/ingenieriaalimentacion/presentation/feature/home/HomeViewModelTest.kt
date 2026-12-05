@@ -115,6 +115,23 @@ class HomeViewModelTest {
         )
     }
 
+    @Test
+    fun `a failing history refresh neither crashes nor stops the next reconnect refresh`() = runTest(dispatcher) {
+        val measurementRepo = FakeMeasurementHistoryRepository().apply {
+            loadFailure = IllegalStateException("database is locked")
+        }
+        val connectivity = FakeConnectivityObserver(initial = true)
+        viewModel(measurementRepo = measurementRepo, profileRepo = FakeProfileRepository(), connectivity = connectivity)
+        advanceUntilIdle()
+        assertEquals(listOf(1), measurementRepo.pageRequests)
+
+        connectivity.set(false)
+        advanceUntilIdle()
+        connectivity.set(true)
+        advanceUntilIdle()
+        assertEquals(listOf(1, 1), measurementRepo.pageRequests)
+    }
+
     private suspend fun ReceiveTurbine<HomeState>.awaitState(
         predicate: (HomeState) -> Boolean,
     ): HomeState {

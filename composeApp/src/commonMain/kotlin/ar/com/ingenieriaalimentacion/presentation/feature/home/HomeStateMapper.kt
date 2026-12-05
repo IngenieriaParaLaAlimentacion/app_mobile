@@ -112,21 +112,31 @@ private fun MeasurementHistoryEntry.toRecentUi(): RecentActivityUi {
         else -> measurementSyncBadge(syncState)
     }
     val alertIndicatorNames = flagged.map { assessmentIndicatorLabel(it.indicator) }.distinct().joinToString()
-    val statureLabel = if (results.orEmpty().any {
-        it.indicator == MeasurementIndicator.LengthForAge &&
-            it.status != AssessmentStatus.NotApplicable
-    }) "Longitud" else "Talla"
     return RecentActivityUi(
         id = id,
         kind = RecentActivityUi.Kind.Measurement,
         title = "$subjectName $subjectLastName",
-        subtitle = "$statureLabel: ${formatMeasure(heightCm)} cm, Peso: ${formatMeasure(weightKg)} kg",
+        subtitle = "${statureLabel()}: ${formatMeasure(heightCm)} cm, Peso: ${formatMeasure(weightKg)} kg",
         value = bmi?.takeIf { synced && (results == null || results.hasApplicableBmi()) }?.let { "IMC ${formatBmi(it)}" },
         badgeDescription = alertIndicatorNames.takeIf { it.isNotEmpty() }?.let { "Con alerta: $it" },
         badgeText = label,
         badgeTone = tone,
         createdAt = createdAt,
     )
+}
+
+/**
+ * "Longitud" for infants, who are rated on length-for-age. Rows without results yet (pending
+ * uploads, older server rows) fall back to the posture: the form only asks for it under 24 months.
+ */
+private fun MeasurementHistoryEntry.statureLabel(): String {
+    val rated = assessments.orEmpty().filter { it.status != AssessmentStatus.NotApplicable }
+    return when {
+        rated.any { it.indicator == MeasurementIndicator.LengthForAge } -> "Longitud"
+        rated.isNotEmpty() -> "Talla"
+        statureMethod != null -> "Longitud"
+        else -> "Talla"
+    }
 }
 
 private fun SurveyResponseSummary.toRecentUi(): RecentActivityUi {

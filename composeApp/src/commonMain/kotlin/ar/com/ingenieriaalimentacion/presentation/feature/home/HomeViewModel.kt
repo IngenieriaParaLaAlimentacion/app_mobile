@@ -15,6 +15,7 @@ import ar.com.ingenieriaalimentacion.domain.usecase.profile.GetMyProfileUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.SetCurrentEstablishmentUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.subject.ObserveSubjectUploadsUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.survey.ObserveSurveyResponseUploadsUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,7 +91,7 @@ class HomeViewModel(
         }
         viewModelScope.launch {
             connectivity.isOnline.distinctUntilChanged().collect { online ->
-                if (online) getMeasurementHistory(page = 1, pageSize = 20)
+                if (online) refreshQuietly { getMeasurementHistory(page = 1, pageSize = 20) }
             }
         }
         loadEstablishments()
@@ -152,7 +153,21 @@ class HomeViewModel(
     }
 
     fun refreshFoodMovements() {
-        viewModelScope.launch { getFoodMovementHistory(page = 1, pageSize = 20) }
+        viewModelScope.launch { refreshQuietly { getFoodMovementHistory(page = 1, pageSize = 20) } }
+    }
+
+    /**
+     * Background cache refreshes are best-effort: the screen already renders the observed cache, so a
+     * failure (e.g. a local database error) must not crash the app or stop later reconnect refreshes.
+     */
+    private suspend fun refreshQuietly(refresh: suspend () -> Result<*>) {
+        try {
+            refresh()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            println("Home refresh failed: ${failure::class.simpleName}")
+        }
     }
 
     fun clearDestination() {

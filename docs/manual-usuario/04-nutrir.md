@@ -16,11 +16,11 @@ En **Stock**, filtrá por categoría y elegí el orden que te resulte útil. Cad
 2. Confirmá el establecimiento y completá la **Fecha de recepción**. No puede ser futura.
 3. Indicá el **Origen del alimento** y si el aporte es **Único** o **Recurrente**.
 4. En **Agregar alimento**, buscá en el catálogo y seleccioná el alimento correcto.
-5. Ingresá la cantidad en la unidad que muestra la línea. Repetí el paso para cada alimento recibido.
+5. Ingresá la cantidad. Por defecto la línea usa la unidad del catálogo (kilogramos, litros o unidades); si el alimento lo permite, tocá la unidad junto a la cantidad para elegir otra medida, por ejemplo gramos, unidades («3 papas») o una medida casera como taza o cucharada. Debajo del campo verás la equivalencia que se registrará en stock («≈ 0,6 kg»). Repetí el paso para cada alimento recibido.
 6. Agregá comentarios si corresponde y tocá **Registrar ingreso**.
 7. Comprobá el resultado en el stock y el historial.
 
-El catálogo determina la unidad: kilogramos, litros o unidades. No conviertas una bolsa o una caja a «unidades» si el alimento está expresado en kilogramos; registrá la cantidad en la unidad indicada.
+El stock de cada alimento se lleva siempre en la unidad del catálogo: kilogramos, litros o unidades. Si cargás otra medida, el sistema la convierte con equivalencias de referencia (unidad mediana, tazas y cucharas estándar) y guarda tanto lo que ingresaste como el valor convertido. Las medidas disponibles dependen de cada alimento. Bolsas, cajas o paquetes no son medidas: registrá su contenido. Si la cantidad convertida es demasiado chica para registrarse, la línea lo indica y podés elegir otra medida.
 
 El formulario requiere al menos un alimento y cantidades positivas. Si falla la conexión al guardar, revisá el mensaje y el historial antes de iniciar un ingreso nuevo.
 
@@ -35,7 +35,7 @@ El formulario requiere al menos un alimento y cantidades positivas. Si falla la 
 1. Elegí o tomá una foto legible del recibo. Incluí el documento completo y evitá reflejos o texto cortado.
 2. Tocá **Procesar recibo** y esperá el análisis. Podés cancelar si necesitás volver.
 3. Revisá la fecha propuesta, el origen, el tipo de aporte y cada línea de alimento.
-4. Corregí la coincidencia del catálogo, la cantidad y la unidad cuando haga falta. El texto detectado del recibo se muestra como referencia.
+4. Corregí la coincidencia del catálogo, la cantidad y la medida cuando haga falta. Si el recibo indica la cantidad en gramos, mililitros o unidades y el alimento acepta esa medida, la línea la propone tal como figura en el recibo y muestra su equivalencia. El texto detectado del recibo se muestra como referencia.
 5. Marcá cada línea como revisada y agregá o quitá alimentos para que el registro coincida con lo recibido.
 6. Tocá **Guardar ingreso** y comprobá el movimiento registrado.
 
@@ -56,7 +56,7 @@ Si la imagen no es válida, resulta demasiado grande o no se puede procesar, ele
 1. Comprobá el comedor y completá la **Fecha del egreso**.
 2. Indicá el **Destino del egreso**: entrega a familias, cocina, descarte u otro, según corresponda.
 3. Seleccioná los alimentos desde el stock disponible; podés filtrar por categoría.
-4. Ingresá las cantidades y agregá comentarios si hacen falta.
+4. Ingresá las cantidades, en la unidad del stock o en otra medida que el alimento permita, y agregá comentarios si hacen falta. El control de disponible usa la equivalencia convertida.
 5. Tocá **Registrar egreso**.
 6. Revisá el movimiento y el saldo restante en Stock.
 
@@ -70,7 +70,7 @@ Abrí **Alimentos → Ver todo** en movimientos.
 
 1. Filtrá por dirección del movimiento, fechas, alimento y las opciones disponibles.
 2. Comprobá que la fecha inicial no sea posterior a la final.
-3. Abrí un ingreso o egreso para revisar fecha, responsable, comentarios, alimentos, cantidades y unidad.
+3. Abrí un ingreso o egreso para revisar fecha, responsable, comentarios, alimentos, cantidades y unidad. Si una línea se cargó en otra medida, se muestra lo ingresado y, entre paréntesis, lo registrado en stock; por ejemplo «3 u (0,6 kg)».
 4. Si no encontrás un movimiento, quitá los filtros y comprobá el establecimiento.
 
 No confundas **Historial** de tus cargas en la app con el historial completo de movimientos del comedor: pueden tener alcances diferentes.

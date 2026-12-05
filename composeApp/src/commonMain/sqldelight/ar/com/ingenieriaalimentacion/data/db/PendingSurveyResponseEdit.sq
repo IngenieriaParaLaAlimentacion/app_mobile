@@ -98,3 +98,6 @@ UPDATE PendingSurveyResponseEdit SET syncState = 'PENDING', errorMessage = NULL,
 
 deleteForOwner:
 DELETE FROM PendingSurveyResponseEdit WHERE ownerUserId = :ownerUserId;
+
+adoptUnowned:                                        -- pre-ownership rows, see DatabaseCleaner
+UPDATE PendingSurveyResponseEdit SET ownerUserId = :ownerUserId WHERE ownerUserId IS NULL;

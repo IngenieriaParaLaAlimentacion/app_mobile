@@ -81,27 +81,32 @@ class SessionLifecycle(
 
     suspend fun bootstrap() = mutex.withLock {
         if (state.value != SessionStatus.Initializing) return@withLock
-        when (val stored = retryLocal { store.load() }) {
+        // Unreadable credentials degrade to a fresh sign-in instead of an endless splash.
+        when (val stored = attemptLocal { store.load() }.getOrDefault(StoredSession.Empty)) {
             StoredSession.Empty -> {
-                retryLocal { cache.clearCaches() }
+                attemptLocal { cache.clearCaches() }
                 state.value = SessionStatus.NotAuthenticated()
             }
             StoredSession.Blocked -> {
-                retryLocal { cache.clearCaches() }
+                attemptLocal { cache.clearCaches() }
                 state.value = SessionStatus.AccountBlocked
             }
             is StoredSession.Active -> {
                 val user = stored.session.user
                 if (user == null || user.id.isBlank()) {
-                    retryLocal { store.replace(StoredSession.Empty) }
-                    retryLocal { cache.clearCaches() }
+                    attemptLocal { store.replace(StoredSession.Empty) }
+                    attemptLocal { cache.clearCaches() }
                     state.value = SessionStatus.NotAuthenticated()
                 } else {
                     val generation = stored.generation ?: ids.newId()
                     if (stored.generation == null) {
-                        // The previous app did not track cache ownership.
-                        retryLocal { cache.clearCaches() }
-                        retryLocal { store.replace(StoredSession.Active(stored.session, generation)) }
+                        // The previous app did not track cache or queue ownership. Work queued
+                        // before the upgrade belongs to the account that is still signed in, so
+                        // hand it over before the generation is persisted. If either step fails,
+                        // the next launch takes this branch again; both steps are idempotent.
+                        val migrated = attemptLocal { cache.clearCaches() }.isSuccess &&
+                            attemptLocal { cache.adoptUnownedQueues(user.id) }.isSuccess
+                        if (migrated) attemptLocal { store.replace(StoredSession.Active(stored.session, generation)) }
                     }
                     state.value = SessionStatus.Authenticated(stored.session, generation, SessionSource.Storage)
                 }
@@ -163,10 +168,14 @@ class SessionLifecycle(
         state.value = SessionStatus.Closing
         signInTicket++
         val voluntary = exit == SessionExit.SignedOut || exit == SessionExit.PasswordReset
-        if (voluntary) retryLocal { cache.clearForSignOut(lease.ownerId) }
+        if (voluntary) attemptLocal { cache.clearForSignOut(lease.ownerId) }
         val next = if (exit == SessionExit.Blocked) StoredSession.Blocked else StoredSession.Empty
-        retryLocal { store.replace(next) }
-        if (!voluntary) retryLocal { cache.clearCaches() }
+        // Credentials must not outlive the session: if the block marker cannot be written,
+        // at least drop the stored session so a restart cannot restore it.
+        if (attemptLocal { store.replace(next) }.isFailure && next != StoredSession.Empty) {
+            attemptLocal { store.replace(StoredSession.Empty) }
+        }
+        if (!voluntary) attemptLocal { cache.clearCaches() }
         state.value = when (exit) {
             SessionExit.Blocked -> SessionStatus.AccountBlocked
             SessionExit.RefreshFailed -> SessionStatus.NotAuthenticated()
@@ -175,15 +184,28 @@ class SessionLifecycle(
         }
     }
 
-    private suspend fun <T> retryLocal(operation: suspend () -> T): T {
+    /**
+     * Retries transient local storage failures with a bounded backoff, then gives up so the
+     * session state machine always reaches a terminal state. A permanent Keychain/KeyStore or
+     * SQLite failure must not leave the app on the splash (Initializing) or in Closing forever.
+     */
+    private suspend fun <T> attemptLocal(operation: suspend () -> T): Result<T> {
+        var attempt = 1
         while (true) {
             try {
-                return operation()
-            } catch (_: SessionStorageException) {
-                delay(500L)
-            } catch (_: DatabaseCleanupException) {
-                delay(500L)
+                return Result.success(operation())
+            } catch (failure: SessionStorageException) {
+                if (attempt >= MAX_LOCAL_ATTEMPTS) return Result.failure(failure)
+            } catch (failure: DatabaseCleanupException) {
+                if (attempt >= MAX_LOCAL_ATTEMPTS) return Result.failure(failure)
             }
+            attempt++
+            delay(LOCAL_RETRY_DELAY_MS)
         }
+    }
+
+    private companion object {
+        const val MAX_LOCAL_ATTEMPTS = 10
+        const val LOCAL_RETRY_DELAY_MS = 500L
     }
 }

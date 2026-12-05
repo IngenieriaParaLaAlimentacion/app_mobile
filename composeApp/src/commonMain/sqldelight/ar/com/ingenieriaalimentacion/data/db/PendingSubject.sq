@@ -65,3 +65,6 @@ DELETE FROM PendingSubject WHERE ownerUserId = :ownerUserId AND localId = :local
 
 deleteForOwner:
 DELETE FROM PendingSubject WHERE ownerUserId = :ownerUserId;
+
+adoptUnowned:                                        -- pre-ownership rows, see DatabaseCleaner
+UPDATE PendingSubject SET ownerUserId = :ownerUserId WHERE ownerUserId IS NULL;

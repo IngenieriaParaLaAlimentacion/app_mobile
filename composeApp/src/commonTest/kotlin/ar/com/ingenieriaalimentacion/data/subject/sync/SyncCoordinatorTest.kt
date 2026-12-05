@@ -6,6 +6,7 @@ import ar.com.ingenieriaalimentacion.domain.sync.SyncEngine
 import ar.com.ingenieriaalimentacion.fake.FakeConnectivityObserver
 import ar.com.ingenieriaalimentacion.fake.inactiveSessionLifecycle
 import ar.com.ingenieriaalimentacion.fake.signInForTest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -62,5 +63,34 @@ class SyncCoordinatorTest {
         assertEquals(listOf("A", "B"), resets)
         assertEquals(listOf("A"), syncs)
         assertEquals(listOf("B"), prunes)
+    }
+
+    @Test
+    fun requestMadeWhileStuckRowsResetIsNotLost() = runTest {
+        val lifecycle = inactiveSessionLifecycle()
+        val resetGate = CompletableDeferred<Unit>()
+        val syncs = mutableListOf<String>()
+        val engine = object : SyncEngine {
+            override suspend fun syncPending(): SyncSummary {
+                syncs += lifecycle.capture().ownerId
+                return SyncSummary()
+            }
+
+            override suspend fun resetStuckSyncing() = resetGate.await()
+
+            override suspend fun pruneTerminal(olderThan: Duration) = Unit
+        }
+        val sync = SyncCoordinator(listOf(engine), FakeConnectivityObserver(), backgroundScope, lifecycle)
+        sync.start()
+        lifecycle.bootstrap()
+        lifecycle.signInForTest("A")
+        runCurrent()
+        sync.requestSync()
+        runCurrent()
+        assertEquals(emptyList(), syncs)
+
+        resetGate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("A"), syncs)
     }
 }

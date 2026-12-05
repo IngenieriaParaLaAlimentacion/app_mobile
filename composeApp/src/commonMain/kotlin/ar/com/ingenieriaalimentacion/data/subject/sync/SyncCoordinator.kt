@@ -7,9 +7,9 @@ import ar.com.ingenieriaalimentacion.domain.model.auth.SessionStatus
 import ar.com.ingenieriaalimentacion.domain.sync.SyncEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,7 +28,9 @@ class SyncCoordinator(
     private val scope: CoroutineScope,
     private val lifecycle: SessionLifecycle,
 ) {
-    private val requests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    // Conflated channel, not a SharedFlow: a request made before runForOwner starts consuming
+    // (e.g. while it resets stuck rows right after sign-in) is kept instead of dropped.
+    private val requests = Channel<String>(Channel.CONFLATED)
     private val started = MutableStateFlow(false)
 
     fun start() {
@@ -45,7 +47,7 @@ class SyncCoordinator(
     }
 
     fun requestSync(lease: SessionLease? = lifecycle.leaseOrNull()) {
-        if (lease != null && lifecycle.sessionFor(lease) != null) requests.tryEmit(lease.generation)
+        if (lease != null && lifecycle.sessionFor(lease) != null) requests.trySend(lease.generation)
     }
 
     private suspend fun runForOwner(lease: SessionLease) = coroutineScope {
@@ -63,7 +65,7 @@ class SyncCoordinator(
             }
         }
 
-        launch { requests.collect { if (it == lease.generation) sync() } }
+        launch { for (generation in requests) if (generation == lease.generation) sync() }
         launch { connectivity.isOnline.collect { if (it) sync() } }
         while (isActive) {
             delay(1.hours)

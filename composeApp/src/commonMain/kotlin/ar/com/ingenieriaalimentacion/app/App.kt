@@ -14,9 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -35,6 +35,7 @@ fun App(
     onNavControllerChanged: (NavHostController?, isCurrentGraph: () -> Boolean) -> Unit = { _, _ -> },
 ) {
     val sessionStatus by appViewModel.sessionStatus.collectAsState()
+    val sessionStores = viewModel { SessionViewModelStores() }
 
     AlTheme {
         PostAuthNotificationPermissionEffect(
@@ -43,11 +44,19 @@ fun App(
         val startScreen = sessionStatus.startScreenOrNull()
         val authenticated = sessionStatus as? SessionStatus.Authenticated
         if (startScreen == null) {
+            // Leaving every graph (bootstrap, closing a session): drop the old graph's view models.
+            LaunchedEffect(Unit) { sessionStores.clear() }
             InitializingScreen()
         } else {
             key(startScreen, authenticated?.generation) {
                 val lease = authenticated?.let { SessionLease(it.generation, requireNotNull(it.session.user).id) }
-                SessionGraph(appViewModel, startScreen, onNavControllerChanged, lease)
+                val storeOwner = remember(sessionStores) {
+                    val store = sessionStores.storeFor(startScreen to authenticated?.generation)
+                    object : ViewModelStoreOwner {
+                        override val viewModelStore = store
+                    }
+                }
+                SessionGraph(appViewModel, startScreen, onNavControllerChanged, storeOwner, lease)
             }
         }
     }
@@ -66,15 +75,11 @@ private fun SessionGraph(
     appViewModel: AppViewModel,
     startScreen: Route,
     onNavControllerChanged: (NavHostController?, isCurrentGraph: () -> Boolean) -> Unit,
+    storeOwner: ViewModelStoreOwner,
     lease: SessionLease? = null,
 ) {
     val navController = rememberNavController()
     val onControllerChanged by rememberUpdatedState(onNavControllerChanged)
-    val storeOwner = remember {
-        object : ViewModelStoreOwner {
-            override val viewModelStore = ViewModelStore()
-        }
-    }
 
     CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
         AppNavHost(navController, startScreen, lease, showBlockNotice = startScreen == Route.Login)
@@ -86,8 +91,9 @@ private fun SessionGraph(
                 (current as? SessionStatus.Authenticated)?.generation == lease?.generation
         }
         onDispose {
+            // Do not clear the store here: disposal also happens on Activity recreation.
+            // SessionViewModelStores clears it when the session graph really changes.
             onControllerChanged(null) { false }
-            storeOwner.viewModelStore.clear()
         }
     }
 

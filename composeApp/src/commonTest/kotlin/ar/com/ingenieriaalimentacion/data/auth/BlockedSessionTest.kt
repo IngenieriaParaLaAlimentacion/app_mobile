@@ -3,6 +3,7 @@ package ar.com.ingenieriaalimentacion.data.auth
 import ar.com.ingenieriaalimentacion.data.auth.storage.MemorySessionManager
 import ar.com.ingenieriaalimentacion.data.network.HttpClientFactory
 import ar.com.ingenieriaalimentacion.domain.model.auth.AuthError
+import ar.com.ingenieriaalimentacion.domain.model.auth.AuthUser
 import ar.com.ingenieriaalimentacion.domain.model.auth.SessionStatus
 import ar.com.ingenieriaalimentacion.domain.model.auth.UserSession
 import ar.com.ingenieriaalimentacion.domain.repository.SessionManager
@@ -33,6 +34,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -320,5 +322,42 @@ class BlockedSessionTest {
         assertNull(lifecycle.leaseOrNull())
         assertEquals(StoredSession.Empty, store.load())
         assertEquals(SessionStatus.NotAuthenticated(), lifecycle.status.value)
+    }
+
+    @Test
+    fun legacySessionAdoptsQueuedWorkForTheRestoredOwner() = runTest {
+        val user = AuthUser("A", "a@example.org", "Ana", "García", "field_worker")
+        store.replace(StoredSession.Active(UserSession("access", "refresh", user = user), generation = null))
+        lifecycle.bootstrap()
+        assertEquals("A", lifecycle.leaseOrNull()?.ownerId)
+        assertEquals(listOf("A"), cleaner.adoptedOwnerIds)
+        assertNotNull(assertIs<StoredSession.Active>(store.load()).generation)
+    }
+
+    @Test
+    fun permanentlyUnreadableCredentialsEndOnSignInInsteadOfSplash() = runTest {
+        val broken = object : SessionManager by MemorySessionManager() {
+            override suspend fun load(): StoredSession = throw SessionStorageException("Keychain unavailable")
+        }
+        val sessions = SessionLifecycle(broken, cleaner, FakeIdGenerator())
+        sessions.bootstrap()
+        assertEquals(SessionStatus.NotAuthenticated(), sessions.status.value)
+    }
+
+    @Test
+    fun permanentBlockMarkerFailureStillDropsCredentialsAndShowsNotice() = runTest {
+        val stored = MemorySessionManager()
+        val broken = object : SessionManager by stored {
+            override suspend fun replace(value: StoredSession) {
+                if (value == StoredSession.Blocked) throw SessionStorageException("Keychain unavailable")
+                stored.replace(value)
+            }
+        }
+        val sessions = SessionLifecycle(broken, cleaner, FakeIdGenerator())
+        sessions.bootstrap()
+        sessions.signInForTest("A")
+        sessions.end(sessions.leaseOrNull()!!, SessionExit.Blocked)
+        assertEquals(SessionStatus.AccountBlocked, sessions.status.value)
+        assertEquals(StoredSession.Empty, stored.load())
     }
 }

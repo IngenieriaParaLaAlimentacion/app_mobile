@@ -69,3 +69,6 @@ DELETE FROM PendingMeasurement WHERE ownerUserId = :ownerUserId AND localId = :l
 
 deleteForOwner:
 DELETE FROM PendingMeasurement WHERE ownerUserId = :ownerUserId;
+
+adoptUnowned:                                        -- pre-ownership rows, see DatabaseCleaner
+UPDATE PendingMeasurement SET ownerUserId = :ownerUserId WHERE ownerUserId IS NULL;

@@ -20,6 +20,13 @@ class SqlDelightDatabaseCleaner(
         database.pendingSurveyResponseEditQueries.deleteForOwner(ownerId)
     }
 
+    override suspend fun adoptUnownedQueues(ownerId: String) = clean {
+        database.pendingSubjectQueries.adoptUnowned(ownerId)
+        database.pendingMeasurementQueries.adoptUnowned(ownerId)
+        database.pendingSurveyResponseQueries.adoptUnowned(ownerId)
+        database.pendingSurveyResponseEditQueries.adoptUnowned(ownerId)
+    }
+
     private suspend fun clean(write: () -> Unit) = withContext(dispatcher) {
         try {
             database.transaction { write() }

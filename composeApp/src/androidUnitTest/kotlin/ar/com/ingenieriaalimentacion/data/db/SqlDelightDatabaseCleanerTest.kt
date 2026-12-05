@@ -20,7 +20,7 @@ class SqlDelightDatabaseCleanerTest {
         cleaner = SqlDelightDatabaseCleaner(database, dispatcher = Dispatchers.Unconfined)
     }
 
-    private fun seedQueues(ownerId: String) {
+    private fun seedQueues(ownerId: String?) {
         database.pendingSubjectQueries.insert(
             ownerUserId = ownerId,
             localId = "s1-$ownerId",
@@ -181,5 +181,18 @@ class SqlDelightDatabaseCleanerTest {
         assertCacheSize(0)
         assertQueueSize("owner-a", 1)
         assertQueueSize("owner-b", 0)
+    }
+
+    @Test
+    fun `adopting pre-ownership queues assigns only unowned rows`() = runTest {
+        seedQueues(null)
+        seedQueues("owner-b")
+
+        cleaner.adoptUnownedQueues("owner-a")
+
+        assertQueueSize("owner-a", 1)
+        assertQueueSize("owner-b", 1)
+        cleaner.adoptUnownedQueues("owner-c")
+        assertQueueSize("owner-c", 0)
     }
 }

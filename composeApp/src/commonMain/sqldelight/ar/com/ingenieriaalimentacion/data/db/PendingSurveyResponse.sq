@@ -101,3 +101,6 @@ DELETE FROM PendingSurveyResponse WHERE ownerUserId = :ownerUserId AND localId =
 
 deleteForOwner:
 DELETE FROM PendingSurveyResponse WHERE ownerUserId = :ownerUserId;
+
+adoptUnowned:                                        -- pre-ownership rows, see DatabaseCleaner
+UPDATE PendingSurveyResponse SET ownerUserId = :ownerUserId WHERE ownerUserId IS NULL;

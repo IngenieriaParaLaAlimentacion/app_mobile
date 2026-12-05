@@ -48,9 +48,10 @@ class MeasurementUploadUiTest {
     fun `infant history displays available and insufficient assessment independently`() {
         val row = upload(SyncState.Synced, bmi = 22.0).copy(
             assessments = listOf(
-                MeasurementAssessment(MeasurementIndicator.LengthForAge, AssessmentStatus.InsufficientData, null, null, "sap", null),
-                MeasurementAssessment(MeasurementIndicator.WeightForAge, AssessmentStatus.Evaluated, "low_weight", -2.5,
-                    "sap", AssessmentAlert("high", "detail")),
+                MeasurementAssessment(MeasurementIndicator.LengthForAge, AssessmentStatus.InsufficientData, null, null, "who-2006-2007", null),
+                // No reference label (stored before labels existed): falls back to the code's label.
+                MeasurementAssessment(MeasurementIndicator.WeightForAge, AssessmentStatus.Evaluated, "low_weight_for_age", -2.5,
+                    "who-2006-2007", AssessmentAlert("high", "detail")),
                 MeasurementAssessment(MeasurementIndicator.BmiForAge, AssessmentStatus.NotApplicable, null, null, null, null),
             ),
         ).toUi()
@@ -59,6 +60,17 @@ class MeasurementUploadUiTest {
         assertEquals(AlPillTone.Danger, row.assessmentRows.last().tone)
         assertNull(row.bmiValue)
         assertNull(row.bmiCategory)
+    }
+
+    @Test
+    fun `reference label wins over the classification code`() {
+        val row = upload(SyncState.Synced, bmi = 14.0).copy(
+            assessments = listOf(
+                MeasurementAssessment(MeasurementIndicator.BmiForAge, AssessmentStatus.Evaluated, "wasted", -2.5,
+                    "who-2006-2007", AssessmentAlert("high", "detail"), classificationLabel = "Emaciado"),
+            ),
+        ).toUi()
+        assertEquals(listOf("Emaciado"), row.assessmentRows.map { it.result })
     }
 
     @Test

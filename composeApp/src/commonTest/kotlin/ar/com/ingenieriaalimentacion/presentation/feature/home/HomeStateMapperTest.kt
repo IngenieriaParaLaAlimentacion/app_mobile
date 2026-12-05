@@ -98,7 +98,7 @@ class HomeStateMapperTest {
     )
 
     @Test
-    fun `one SAP alert flags the measurement even if the other indicator is normal`() {
+    fun `one indicator alert flags the measurement even if the other indicator is normal`() {
         val measurement = measurement(syncState = SyncState.Synced, bmi = 22.0).copy(
             assessments = listOf(
                 MeasurementAssessment(MeasurementIndicator.LengthForAge, AssessmentStatus.Evaluated,

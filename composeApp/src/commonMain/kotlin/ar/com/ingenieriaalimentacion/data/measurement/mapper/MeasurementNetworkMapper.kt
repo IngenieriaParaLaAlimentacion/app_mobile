@@ -37,6 +37,7 @@ internal fun AssessmentDto.toDomain(): MeasurementAssessment = MeasurementAssess
     zScore = zScore,
     referenceVersion = referenceVersion,
     alert = alert?.let { AssessmentAlert(it.severity, it.detail) },
+    classificationLabel = classificationLabel,
 )
 
 internal fun String?.toStatureMethodOrNull(): StatureMethod? =

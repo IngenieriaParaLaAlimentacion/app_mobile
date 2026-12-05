@@ -34,6 +34,8 @@ data class MeasurementAssessment(
     val zScore: Double?,
     val referenceVersion: String?,
     val alert: AssessmentAlert?,
+    /** Spanish label of [classification] from the reference; null for results stored before it existed. */
+    val classificationLabel: String? = null,
 )
 
 @Serializable

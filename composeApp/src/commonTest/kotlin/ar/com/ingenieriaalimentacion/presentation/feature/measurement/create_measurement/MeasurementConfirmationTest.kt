@@ -11,7 +11,7 @@ import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 
 class MeasurementConfirmationTest {
-    private val prepare = PrepareMeasurementUseCase(MeasurementAlertEvaluator(null)) {
+    private val prepare = PrepareMeasurementUseCase(MeasurementAlertEvaluator()) {
         Instant.parse("2026-10-17T00:30:00Z")
     }
     private val subject = SubjectSummary("s", 42, "Ana", "García", Sex.Female,
@@ -25,7 +25,7 @@ class MeasurementConfirmationTest {
         assertContains(text, "Talla: 160,25 cm")
         assertContains(text, "Fecha: 16/10/2026")
         assertContains(text, "Hora: 21:30 (Argentina)")
-        assertContains(text, "generarían una alerta")
+        assertContains(text, "Revisá los indicadores: IMC adulto.")
     }
 
     @Test
@@ -34,6 +34,6 @@ class MeasurementConfirmationTest {
         val text = MeasurementConfirmation(1, prepared, "72.5", "170").description
         assertContains(text, "Peso: 72,5 kg")
         assertContains(text, "Longitud o talla: 170 cm")
-        assertFalse(text.contains("generarían una alerta"))
+        assertFalse(text.contains("Revisá los indicadores"))
     }
 }

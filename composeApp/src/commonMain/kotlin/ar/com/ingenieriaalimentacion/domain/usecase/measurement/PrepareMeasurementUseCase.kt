@@ -41,28 +41,8 @@ class PrepareMeasurementUseCase(
         if (birthDate == null || measuredDay < birthDate) {
             return PreparedMeasurement(measurement, requiresConfirmation = true, demographicsKnown = false)
         }
-        val assessments = evaluator.evaluate(measurement, measuredDay)
-        if (assessments != null) {
-            val alerts = assessments.filter { it.alert != null }.map { it.indicator }
-            return PreparedMeasurement(measurement, alerts.isNotEmpty(), demographicsKnown = true, reviewIndicators = alerts)
-        }
-
-        // Without a SAP bundle there is no offline length- or weight-for-age check. The server rates
-        // children under 24 completed months on those indicators, not on BMI-for-age, so a BMI
-        // prompt would announce an alert the server never raises. Age uses the Argentina day,
-        // like the server's indicator selection.
-        if (evaluator.completedMonths(birthDate, measuredDay) < INFANT_AGE_LIMIT_MONTHS) {
-            return PreparedMeasurement(measurement, requiresConfirmation = false, demographicsKnown = true)
-        }
-
-        // The legacy preview shares the server's current UTC day until a SAP bundle is available.
-        val requiresConfirmation = evaluator.requiresConfirmation(
-            bmi = measurement.bmi(),
-            sex = subject.sex,
-            birthDate = birthDate,
-            measuredDate = capturedAt.toLocalDateTime(TimeZone.UTC).date,
-        )
-        return PreparedMeasurement(measurement, requiresConfirmation, demographicsKnown = true)
+        val alerts = evaluator.evaluate(measurement, measuredDay).filter { it.alert != null }.map { it.indicator }
+        return PreparedMeasurement(measurement, alerts.isNotEmpty(), demographicsKnown = true, reviewIndicators = alerts)
     }
 
     companion object {

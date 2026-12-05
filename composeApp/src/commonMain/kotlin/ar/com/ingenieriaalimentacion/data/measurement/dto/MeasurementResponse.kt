@@ -33,6 +33,7 @@ data class AssessmentDto(
     val indicator: String,
     val status: String,
     val classification: String? = null,
+    @SerialName("classification_label") val classificationLabel: String? = null,
     @SerialName("z_score") val zScore: Double? = null,
     @SerialName("reference_version") val referenceVersion: String? = null,
     val alert: AssessmentAlertDto? = null,

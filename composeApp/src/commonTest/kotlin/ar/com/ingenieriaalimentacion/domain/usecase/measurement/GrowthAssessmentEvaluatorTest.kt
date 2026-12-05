@@ -2,6 +2,7 @@ package ar.com.ingenieriaalimentacion.domain.usecase.measurement
 
 import ar.com.ingenieriaalimentacion.data.measurement.dto.AssessmentDto
 import ar.com.ingenieriaalimentacion.data.measurement.mapper.toDomain
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentAlert
 import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentStatus
 import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementIndicator
 import ar.com.ingenieriaalimentacion.domain.model.measurement.NewMeasurement
@@ -16,21 +17,24 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.math.abs
 import kotlin.time.Instant
 
-class SapAssessmentEvaluatorTest {
-    private val reference = SapRuleSet(
+class GrowthAssessmentEvaluatorTest {
+    private val reference = GrowthReference(
         schemaVersion = 1,
         version = "synthetic-test",
         pediatricMaxMonth = 24,
         references = listOf(
             testReference(MeasurementIndicator.LengthForAge, 23, 80.0, "recumbent", 1.0),
-            testReference(MeasurementIndicator.WeightForAge, 23, 10.0),
+            testReference(MeasurementIndicator.WeightForAge, 23, 8.0),
             testReference(MeasurementIndicator.BmiForAge, 24, 16.0),
             testReference(MeasurementIndicator.HeightForAge, 24, 90.0, "standing"),
         ),
     )
-    private val evaluator = SapAssessmentEvaluator(reference)
+    private val evaluator = GrowthAssessmentEvaluator(reference)
 
     @Test
     fun separatesInfantIndicatorsAndFlagsBothWhenAppropriate() {
@@ -40,8 +44,8 @@ class SapAssessmentEvaluatorTest {
             subject = subject(LocalDate(2024, 6, 12)),
             establishmentId = "establishment",
             establishmentName = "Escuela",
-            weightKg = 7.0,
-            heightCm = 77.0,
+            weightKg = 5.0,
+            heightCm = 55.0,
             statureMethod = StatureMethod.Standing,
         )
         assertEquals(
@@ -66,7 +70,7 @@ class SapAssessmentEvaluatorTest {
     @Test
     fun unknownHistoricalPostureUsesTheAgeReference() {
         val before = Instant.parse("2026-06-12T02:59:00Z")
-        val original = measurement(subject(LocalDate(2024, 6, 12)), before, weight = 8.0, height = 80.0)
+        val original = measurement(subject(LocalDate(2024, 6, 12)), before, weight = 5.9, height = 80.0)
         val results = evaluator.evaluate(original, before.argentinaDay()).associateBy { it.indicator }
         val length = results.getValue(MeasurementIndicator.LengthForAge)
         val weight = results.getValue(MeasurementIndicator.WeightForAge)
@@ -74,38 +78,95 @@ class SapAssessmentEvaluatorTest {
         assertEquals(0.0, length.zScore)
         assertNull(length.alert)
         assertEquals(AssessmentStatus.Evaluated, weight.status)
-        assertEquals(-2.0, weight.zScore)
+        assertEquals(-2.1, assertNotNull(weight.zScore), 1e-9)
         assertNotNull(weight.alert)
-        val aboveCutoff = evaluator.evaluate(original.copy(weightKg = 8.0001), before.argentinaDay())
+        val aboveCutoff = evaluator.evaluate(original.copy(weightKg = 6.1), before.argentinaDay())
             .first { it.indicator == MeasurementIndicator.WeightForAge }
         assertNull(aboveCutoff.alert)
     }
 
     @Test
     fun matchesEveryExpectedResultInBundledBackendExamples() {
-        val rawRuleset = BundledSapReference.rulesetJson ?: return
-        val ruleset = sapReferenceJson.decodeFromString<SapRuleSet>(rawRuleset)
-        val cases = sapReferenceJson.decodeFromString<List<SapParityCase>>(checkNotNull(bundledSapParityCasesJson))
-        val bundledEvaluator = SapAssessmentEvaluator(ruleset)
+        val reference = growthReferenceJson.decodeFromString<GrowthReference>(BundledGrowthReference.referenceJson)
+        val bundled = GrowthAssessmentEvaluator(reference)
+        val cases = growthReferenceJson.decodeFromString<List<GrowthParityCase>>(bundledGrowthParityCasesJson)
+        assertTrue(cases.size > 200)
+        // The export probes each cut-off exactly. There, JVM and backend libm may disagree by an ulp
+        // on log/expm1, which can flip the band; such scores are still compared, their band is not.
+        val cutoffs = reference.references.flatMap { table -> table.bands.mapNotNull { it.lower } }.toSet()
+        var comparedBands = 0
         for (example in cases) {
             val instant = Instant.parse(example.measuredAt)
             val posture = StatureMethod.entries.firstOrNull { it.wire == example.statureMethod }
             val input = measurement(
                 subject(LocalDate.parse(example.birthDate), example.sex), instant, example.weightKg, example.heightCm,
             ).copy(statureMethod = posture)
-            val actual = bundledEvaluator.evaluate(input, instant.argentinaDay()).associateBy { it.indicator }
-            assertEquals(example.assessments.size, actual.size)
-            for (expectedDto in example.assessments) {
+            val actual = bundled.evaluate(input, instant.argentinaDay())
+            assertEquals(example.assessments.map { it.indicator }, actual.map { it.indicator.wire }, "$example")
+            for ((expectedDto, result) in example.assessments.zip(actual)) {
                 val expected = expectedDto.toDomain()
-                val result = actual.getValue(expected.indicator)
-                assertEquals(expected.status, result.status)
-                assertEquals(expected.classification, result.classification)
-                assertEquals(expected.referenceVersion, result.referenceVersion)
-                assertEquals(expected.alert?.severity, result.alert?.severity)
+                val context = "${expected.indicator} in $example"
+                assertEquals(expected.status, result.status, context)
+                assertEquals(expected.referenceVersion, result.referenceVersion, context)
                 val z = expected.zScore
-                if (z == null) assertNull(result.zScore) else assertEquals(z, assertNotNull(result.zScore), 1e-9)
+                if (z == null) assertNull(result.zScore, context) else assertEquals(z, assertNotNull(result.zScore), 1e-9, context)
+                if (z != null && cutoffs.any { abs(z - it) < 1e-9 }) continue
+                comparedBands++
+                assertEquals(expected.classification, result.classification, context)
+                assertEquals(expected.classificationLabel, result.classificationLabel, context)
+                assertEquals(expected.alert, result.alert, context)
             }
         }
+        assertTrue(comparedBands > 900, "only $comparedBands results compared their band")
+    }
+
+    @Test
+    fun bandBoundsFollowTheirInclusionFlags() {
+        val low = ScoreBand(null, -2.0, false, true, "low", "high", "Bajo")
+        val normal = ScoreBand(-2.0, 1.0, false, false, "normal", null, "Normal")
+        assertTrue(low.contains(-2.0))
+        assertFalse(normal.contains(-2.0))
+        assertTrue(normal.contains(-1.9999999999999998))
+        assertFalse(normal.contains(1.0))
+    }
+
+    @Test
+    fun adultResultCarriesBackendLabelAndDetail() {
+        val measured = Instant.parse("2026-06-12T15:00:00Z")
+        val adult = measurement(subject(LocalDate(1990, 1, 1)), measured, weight = 90.0, height = 170.0)
+        val result = evaluator.evaluate(adult, measured.argentinaDay()).single { it.indicator == MeasurementIndicator.AdultBmi }
+        assertEquals("obese", result.classification)
+        assertEquals("Obesidad", result.classificationLabel)
+        assertEquals("synthetic-test", result.referenceVersion)
+        assertEquals(AssessmentAlert("high", "IMC 31.1 ≥ 30: obesidad."), result.alert)
+    }
+
+    @Test
+    fun measurementBeforeBirthIsInsufficientForEveryIndicator() {
+        val measured = Instant.parse("2024-06-11T15:00:00Z")
+        val results = evaluator.evaluate(
+            measurement(subject(LocalDate(2024, 6, 12)), measured, weight = 3.0, height = 50.0), measured.argentinaDay(),
+        )
+        assertEquals(MeasurementIndicator.entries - MeasurementIndicator.Unknown, results.map { it.indicator })
+        results.forEach {
+            assertEquals(AssessmentStatus.InsufficientData, it.status)
+            assertEquals("synthetic-test", it.referenceVersion)
+        }
+    }
+
+    @Test
+    fun formatsLikePythonFixedPointFormatting() {
+        // Expected values are Python's f"{value:.2f}" / f"{value:.1f}".
+        assertEquals("-3.00", formatFixed(-3.0000100000000005, 2))
+        assertEquals("2.67", formatFixed(2.675, 2)) // binary value is just below 2.675
+        assertEquals("0.12", formatFixed(0.125, 2)) // exact tie rounds to even
+        assertEquals("0.38", formatFixed(0.375, 2))
+        assertEquals("-0.00", formatFixed(-0.001, 2))
+        assertEquals("0.00", formatFixed(0.0, 2))
+        assertEquals("24.9", formatFixed(24.94999, 1))
+        assertEquals("24.9", formatFixed(24.95, 1)) // binary value is just below 24.95
+        assertEquals("0.9", formatFixed(0.95, 1))
+        assertEquals("31.1", formatFixed(90.0 / (1.7 * 1.7), 1))
     }
 
     private fun testReference(
@@ -114,20 +175,19 @@ class SapAssessmentEvaluatorTest {
         median: Double,
         method: String? = null,
         offset: Double? = null,
-    ) = SapReference(
+    ) = IndicatorReference(
         indicator = indicator.wire,
-        referenceVersion = "synthetic-test",
         firstMonth = month,
         lastMonth = month,
-        ageUnit = "months",
-        formula = "standard",
+        formula = "lms",
         statureMethod = method,
         alternateMethodOffsetCm = offset,
         bands = listOf(
-            SapBand(null, -2.0, false, true, "test_low", "medium"),
-            SapBand(-2.0, null, false, false, "test_expected", null),
+            ScoreBand(null, -2.0, false, true, "test_low", "medium", "Bajo"),
+            ScoreBand(-2.0, null, false, false, "test_expected", null, "Esperado"),
         ),
-        rows = listOf(SapRow("female", month.toLong(), 0.0, median, 1.0)),
+        // L = 1 makes the LMS score linear, z = (value / median - 1) / sigma; 0.125 keeps it exact.
+        rows = listOf(ReferenceRow("female", month, 1.0, median, 0.125)),
     )
 
     private fun subject(birthDate: LocalDate, sex: String = "female") = SubjectSummary(
@@ -146,7 +206,7 @@ class SapAssessmentEvaluatorTest {
 }
 
 @Serializable
-private data class SapParityCase(
+private data class GrowthParityCase(
     val sex: String,
     @SerialName("birth_date") val birthDate: String,
     @SerialName("measured_at") val measuredAt: String,

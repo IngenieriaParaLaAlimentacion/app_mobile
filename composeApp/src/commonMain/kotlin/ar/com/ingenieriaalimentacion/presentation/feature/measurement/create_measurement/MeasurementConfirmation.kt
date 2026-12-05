@@ -31,7 +31,6 @@ data class MeasurementConfirmation(
                 prepared.reviewIndicators.joinToString(prefix = "Revisá los indicadores: ", postfix = ".\n$review") {
                     assessmentIndicatorLabel(it)
                 }
-            prepared.demographicsKnown -> "Estas medidas generarían una alerta. $review"
             else -> review
         }
         return "$values\nFecha: ${formatMeasurementDate(dateTime.date)}\nHora: ${formatMeasurementTime(dateTime.time)} (Argentina)\n\n$instruction"

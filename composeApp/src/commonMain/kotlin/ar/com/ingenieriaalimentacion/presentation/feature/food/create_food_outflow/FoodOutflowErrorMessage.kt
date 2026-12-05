@@ -1,12 +1,23 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_outflow
 
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowError
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.presentation.common.formatQuantity
+import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
+
+/**
+ * A base-unit stock [quantity] as copy for this line: bare when the line is typed in the base unit
+ * (its field suffix already names it), with the base unit otherwise ("0,3 kg" next to a "g" field).
+ */
+internal fun FoodOutflowLine.availableLabel(quantity: String = stock.quantity): String =
+    if (measure == stock.unit.baseMeasure) formatQuantity(quantity) else formatQuantityWithUnit(quantity, stock.unit)
 
 internal fun FoodOutflowError.toUserMessage(lines: List<FoodOutflowLine>): String = when (this) {
     is FoodOutflowError.InsufficientStock -> {
-        val name = lines.firstOrNull { it.stock.foodId == foodId }?.stock?.foodName ?: "Ese alimento"
-        "$name ya no tiene stock suficiente. Disponible: ${formatQuantity(available)}."
+        val line = lines.firstOrNull { it.stock.foodId == foodId }
+        val name = line?.stock?.foodName ?: "Ese alimento"
+        val amount = line?.availableLabel(available) ?: formatQuantity(available)
+        "$name ya no tiene stock suficiente. Disponible: $amount."
     }
     FoodOutflowError.EstablishmentAccessDenied -> "No tenés acceso a ese establecimiento."
     FoodOutflowError.EstablishmentNotFound -> "El establecimiento no existe."

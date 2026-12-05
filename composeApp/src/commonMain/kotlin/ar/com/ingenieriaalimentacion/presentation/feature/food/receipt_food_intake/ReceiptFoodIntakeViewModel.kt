@@ -376,7 +376,11 @@ class ReceiptFoodIntakeViewModel(
         if (failure?.kind != ReceiptError.UnconvertibleQuantity) return this
         return map { line ->
             val food = line.food
-            if (food == null || food.id != failure.foodId) {
+            // Only a line typed in another measure can fail conversion; the same food may also
+            // sit on a base-unit line, which stays as reviewed.
+            if (food == null || food.id != failure.foodId ||
+                wireMeasure(line.measureFor(food), food.unit, food.measures) == null
+            ) {
                 line
             } else {
                 line.copy(

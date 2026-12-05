@@ -17,7 +17,6 @@ import ar.com.ingenieriaalimentacion.domain.model.food.FoodStockItem
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodOutflow
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodOutflowLine
 import ar.com.ingenieriaalimentacion.domain.model.food.StockSortOrder
-import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.profile.CurrentEstablishmentResult
 import ar.com.ingenieriaalimentacion.domain.usecase.food.CreateFoodOutflowUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.food.GetFoodCategoriesUseCase
@@ -26,8 +25,6 @@ import ar.com.ingenieriaalimentacion.domain.usecase.profile.ResolveCurrentEstabl
 import ar.com.ingenieriaalimentacion.domain.util.BaseQuantityPreview
 import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
 import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
-import ar.com.ingenieriaalimentacion.presentation.common.formatQuantity
-import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionMessage
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.previewFor
@@ -451,20 +448,13 @@ class CreateFoodOutflowViewModel(
                 val available = decimalThousandths(line.stock.quantity)
                 conversionMessage(preview, baseUnit)
                     ?: if (available == null || inBase == null || inBase > available) {
-                        "Disponible: ${availableLabel(line)}."
+                        "Disponible: ${line.availableLabel()}."
                     } else {
                         null
                     }
             }
         }
     }
-
-    private fun availableLabel(line: FoodOutflowLine): String =
-        if (line.measure == line.stock.unit.baseMeasure) {
-            formatQuantity(line.stock.quantity)
-        } else {
-            formatQuantityWithUnit(line.stock.quantity, line.stock.unit)
-        }
 
     private fun decimalThousandths(raw: String): Long? {
         val parts = raw.split('.', limit = 2)

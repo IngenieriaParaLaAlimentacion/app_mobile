@@ -1,6 +1,10 @@
 package ar.com.ingenieriaalimentacion.data.measurement
 
 import ar.com.ingenieriaalimentacion.fake.activeSessionLifecycle
+import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentStatus
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementIndicator
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementAssessment
 import ar.com.ingenieriaalimentacion.data.activity.ActivityApi
 import ar.com.ingenieriaalimentacion.data.activity.local.ActivityItemType
 import ar.com.ingenieriaalimentacion.data.activity.local.CachedActivityRow
@@ -157,6 +161,34 @@ class MeasurementHistoryRepositoryImplTest {
         assertTrue(corrected.isLocal)
         assertEquals(10L, corrected.updatedAt)
         assertEquals(corrected, repo.observeLocalMerged().first().single())
+    }
+
+    @Test
+    fun `later feed without assessment fields keeps the results stored from the upload`() = runTest {
+        val stored = listOf(
+            MeasurementAssessment(
+                indicator = MeasurementIndicator.WeightForAge,
+                status = AssessmentStatus.Evaluated,
+                classification = "normal",
+                zScore = 0.4,
+                referenceVersion = "sap-test",
+                alert = null,
+            ),
+        )
+        val queue = FakeMeasurementLocalStore().apply {
+            insert(
+                queuedUpload("shared-id", state = SyncState.Synced, updatedAt = 10L)
+                    .copy(statureMethod = StatureMethod.Recumbent, assessments = stored),
+            )
+        }
+        val activityApi = api { respondPage(this, page(remoteMeasurementItem("shared-id"))) }
+        val repo = MeasurementHistoryRepositoryImpl(
+            activityApi, FakeActivityLocalStore(), queue, testJson, activeSessionLifecycle(), now = { 11L },
+        )
+        val merged = repo.loadPage(page = 1, pageSize = 20).getOrThrow().items.single()
+        assertEquals(24.2, merged.bmi)
+        assertEquals(stored, merged.assessments)
+        assertEquals(StatureMethod.Recumbent, merged.statureMethod)
     }
 
     @Test

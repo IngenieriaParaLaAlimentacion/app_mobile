@@ -31,6 +31,19 @@ class PrepareMeasurementUseCaseTest {
     }
 
     @Test
+    fun legacyPreviewDoesNotAnnounceBmiAlertsForInfants() {
+        // 10 months old on the Argentina day of capture; BMI ~24 is far above the WHO median.
+        val infant = adult.copy(birthDate = LocalDate(2025, 12, 1))
+        assertTrue(MeasurementAlertEvaluator(null).requiresConfirmation(
+            bmi = 13.0 / (0.735 * 0.735), sex = infant.sex, birthDate = infant.birthDate!!,
+            measuredDate = LocalDate(2026, 10, 16),
+        ))
+        val result = prepare(infant, "e", "Escuela", 13.0, 73.5)
+        assertFalse(result.requiresConfirmation)
+        assertTrue(result.demographicsKnown)
+    }
+
+    @Test
     fun ordinaryAdultMeasurementDoesNotNeedConfirmation() {
         assertFalse(prepare(adult, "establishment", "Escuela", 72.5, 175.0).requiresConfirmation)
     }

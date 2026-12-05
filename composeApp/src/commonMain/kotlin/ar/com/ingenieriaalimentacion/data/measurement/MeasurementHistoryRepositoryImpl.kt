@@ -91,7 +91,15 @@ class MeasurementHistoryRepositoryImpl(
             if (server != null && observedAt != null && queued.syncState == SyncState.Synced &&
                 observedAt > queued.updatedAt
             ) {
-                server.copy(isLocal = true, createdAt = queued.createdAt, updatedAt = queued.updatedAt)
+                // The feed may omit the assessment fields (older backend, assessments hidden).
+                // Missing is not "no results": keep what the upload response stored.
+                server.copy(
+                    isLocal = true,
+                    createdAt = queued.createdAt,
+                    updatedAt = queued.updatedAt,
+                    statureMethod = server.statureMethod ?: queued.statureMethod,
+                    assessments = server.assessments ?: queued.assessments,
+                )
             } else {
                 queued
             }

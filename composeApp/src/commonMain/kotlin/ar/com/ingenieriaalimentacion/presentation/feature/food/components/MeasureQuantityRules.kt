@@ -1,7 +1,9 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.components
 
+import ar.com.ingenieriaalimentacion.core.validation.Rules
 import ar.com.ingenieriaalimentacion.core.validation.TextFieldState
 import ar.com.ingenieriaalimentacion.core.validation.Validator
+import ar.com.ingenieriaalimentacion.core.validation.onChange
 import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
@@ -9,20 +11,15 @@ import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.basePerMeasure
 import ar.com.ingenieriaalimentacion.domain.util.BaseQuantityPreview
 import ar.com.ingenieriaalimentacion.domain.util.previewBaseQuantity
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeIntegerInput
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeQuantityInput
+import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
 import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
 
-/** Sanitizes a keystroke for [measure]: digits only for `unidades`, else a 7+3 decimal. */
-internal fun sanitizeForMeasure(raw: String, measure: EntryMeasure): String =
-    if (measure == EntryMeasure.Unidades) sanitizeIntegerInput(raw) else sanitizeQuantityInput(raw)
-
 /**
- * The value a line keeps when its measure changes to [measure]: unchanged if it is already a valid
- * entry for it, else cleared (a "12.5" switched to `unidades` is not silently turned into "125").
+ * The field after its line switches to [measure]: the value is kept if it is already a valid entry
+ * for it, else cleared (a "12.5" switched to `unidades` is not silently turned into "125").
  */
-internal fun carryQuantityAcross(value: String, measure: EntryMeasure): String =
-    if (sanitizeForMeasure(value, measure) == value) value else ""
+internal fun TextFieldState.switchedTo(measure: EntryMeasure, validator: Validator): TextFieldState =
+    onChange(if (sanitizeForMeasure(value, measure) == value) value else "", validator)
 
 /** `true` when [measure] is one the line may use: the base, or one [measures] advertises. */
 internal fun isSelectable(measure: EntryMeasure, baseUnit: FoodUnit, measures: List<FoodMeasure>): Boolean =
@@ -47,7 +44,7 @@ internal fun previewFor(
     measures: List<FoodMeasure>,
 ): BaseQuantityPreview? {
     if (measure == baseUnit.baseMeasure) return null
-    val factor = measures.basePerMeasure(measure, baseUnit) ?: return BaseQuantityPreview.Invalid
+    val factor = measures.basePerMeasure(measure) ?: return BaseQuantityPreview.Invalid
     return previewBaseQuantity(quantity, factor, baseUnit)
 }
 
@@ -60,38 +57,44 @@ internal fun previewLabel(
 ): String? = (previewFor(quantity, measure, baseUnit, measures) as? BaseQuantityPreview.Converted)
     ?.let { "≈ ${formatQuantityWithUnit(it.quantity, baseUnit)}" }
 
-/** The smallest registrable amount of [baseUnit], as copy: "1 u", "0,001 kg". */
-private fun quantumLabel(baseUnit: FoodUnit): String =
-    if (baseUnit == FoodUnit.Unidades) "1 ${baseUnit.shortLabel}" else "0,001 ${baseUnit.shortLabel}"
-
 /** Copy for a conversion that rounds to zero, client- or server-detected. */
-internal fun roundsToZeroMessage(baseUnit: FoodUnit): String =
-    "Equivale a menos de ${quantumLabel(baseUnit)}. Ingresá más cantidad o elegí otra medida."
+private fun roundsToZeroMessage(baseUnit: FoodUnit): String {
+    val quantum = if (baseUnit == FoodUnit.Unidades) "1" else "0,001"
+    return "Equivale a menos de $quantum ${baseUnit.shortLabel}. Ingresá más cantidad o elegí otra medida."
+}
 
-/** Copy for a server 422 unconvertible-quantity on a line. */
-internal fun unconvertibleLineMessage(baseUnit: FoodUnit, roundsToZero: Boolean): String =
-    if (roundsToZero) {
-        roundsToZeroMessage(baseUnit)
-    } else {
-        "No se puede registrar esta cantidad en esa medida. Elegí otra medida."
-    }
-
-/**
- * Validates the conversion of a non-base measure. Runs after the flow's own quantity rule, so a
- * blank or malformed value is that rule's to report; passes for the base unit.
- */
-internal fun conversionRule(
-    measure: EntryMeasure,
-    baseUnit: FoodUnit,
-    measures: List<FoodMeasure>,
-): Validator = { raw ->
-    when (previewFor(raw, measure, baseUnit, measures)) {
+/** Copy for a conversion [preview] that cannot be registered; null when it can (or is not one). */
+internal fun conversionMessage(preview: BaseQuantityPreview?, baseUnit: FoodUnit): String? =
+    when (preview) {
         BaseQuantityPreview.RoundsToZero -> roundsToZeroMessage(baseUnit)
         BaseQuantityPreview.OverMax -> "Equivale a más de 9.999.999,999 ${baseUnit.shortLabel}."
         null, is BaseQuantityPreview.Converted, BaseQuantityPreview.Invalid -> null
     }
-}
 
-/** Forces a server-reported [message] onto a field until its next change, blur or submit. */
-internal fun TextFieldState.withServerError(message: String): TextFieldState =
-    copy(error = message, forceShow = true, isFocused = false)
+/**
+ * Quantity rule for a line typed in [measure]: [integer] for `unidades`, else [decimal], then the
+ * conversion check of a non-base measure. A blank or malformed value is the first rule's to report.
+ */
+internal fun measureQuantityValidator(
+    measure: EntryMeasure,
+    baseUnit: FoodUnit,
+    measures: List<FoodMeasure>,
+    integer: Validator,
+    decimal: Validator,
+): Validator = Rules.of(
+    if (measure == EntryMeasure.Unidades) integer else decimal,
+    { raw -> conversionMessage(previewFor(raw, measure, baseUnit, measures), baseUnit) },
+)
+
+/**
+ * Forces the server's 422 unconvertible-quantity copy onto a line's field until its next change,
+ * blur or submit.
+ */
+internal fun TextFieldState.withUnconvertibleError(baseUnit: FoodUnit, roundsToZero: Boolean): TextFieldState {
+    val message = if (roundsToZero) {
+        roundsToZeroMessage(baseUnit)
+    } else {
+        "No se puede registrar esta cantidad en esa medida. Elegí otra medida."
+    }
+    return copy(error = message, forceShow = true, isFocused = false)
+}

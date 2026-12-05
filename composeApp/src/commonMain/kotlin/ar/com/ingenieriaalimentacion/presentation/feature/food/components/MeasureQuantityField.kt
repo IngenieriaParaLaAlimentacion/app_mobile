@@ -48,7 +48,6 @@ internal fun MeasureQuantityField(
     onFocusChange: (Boolean) -> Unit,
     onMeasureSelected: (EntryMeasure) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "Cantidad",
     scrollState: ScrollState? = null,
     isImeVisible: Boolean = false,
 ) {
@@ -67,7 +66,7 @@ internal fun MeasureQuantityField(
             error = error,
             enabled = enabled,
             integerOnly = measure == EntryMeasure.Unidades,
-            label = label,
+            label = "Cantidad",
             scrollState = scrollState,
             isImeVisible = isImeVisible,
             onUnitClick = if (pickable) ({ showPicker = true }) else null,

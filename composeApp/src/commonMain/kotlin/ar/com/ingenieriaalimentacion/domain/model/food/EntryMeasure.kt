@@ -81,10 +81,9 @@ data class FoodMeasure(
     val basePerMeasure: String,
 )
 
-/** Factor for [measure] in this list; "1" for [baseUnit]'s own measure if the list omits it. */
-fun List<FoodMeasure>.basePerMeasure(measure: EntryMeasure, baseUnit: FoodUnit): String? =
+/** Factor for [measure] in this list, or null when the list does not offer it. */
+fun List<FoodMeasure>.basePerMeasure(measure: EntryMeasure): String? =
     firstOrNull { it.measure == measure }?.basePerMeasure
-        ?: "1".takeIf { measure == baseUnit.baseMeasure }
 
 /**
  * What the user typed on a persisted movement line, as the server echoes it in `entered`.

@@ -25,16 +25,15 @@ import ar.com.ingenieriaalimentacion.domain.usecase.food.GetFoodStockPageUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.ResolveCurrentEstablishmentUseCase
 import ar.com.ingenieriaalimentacion.domain.util.BaseQuantityPreview
 import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
+import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
 import ar.com.ingenieriaalimentacion.presentation.common.formatQuantity
 import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.carryQuantityAcross
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionRule
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionMessage
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.previewFor
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.sanitizeForMeasure
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.unconvertibleLineMessage
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.switchedTo
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.wireMeasure
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withServerError
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withUnconvertibleError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,17 +154,9 @@ class CreateFoodOutflowViewModel(
                 line.copy(quantity = line.quantity.onChange(value, validatorFor(line)))
             }
             is CreateFoodOutflowAction.LineMeasureSelected -> updateLine(action.foodId) { line ->
-                if (!isSelectable(action.measure, line.stock.unit, line.stock.measures)) {
-                    line
-                } else {
-                    val next = line.copy(measure = action.measure)
-                    next.copy(
-                        quantity = next.quantity.onChange(
-                            carryQuantityAcross(line.quantity.value, action.measure),
-                            validatorFor(next),
-                        ),
-                    )
-                }
+                if (!isSelectable(action.measure, line.stock.unit, line.stock.measures)) return@updateLine line
+                val next = line.copy(measure = action.measure)
+                next.copy(quantity = next.quantity.switchedTo(action.measure, validatorFor(next)))
             }
             is CreateFoodOutflowAction.LineQuantityFocusChanged -> updateLine(action.foodId) { line ->
                 line.copy(quantity = line.quantity.onFocus(action.focused, validatorFor(line)))
@@ -393,32 +384,24 @@ class CreateFoodOutflowViewModel(
                         }
                         refreshStock()
                     }
-                    if (error is FoodOutflowError.UnconvertibleQuantity) {
-                        _state.update { state ->
-                            state.copy(
-                                lines = state.lines.map { line ->
-                                    if (line.stock.foodId != error.foodId) {
-                                        line
-                                    } else {
-                                        line.copy(
-                                            quantity = line.quantity.withServerError(
-                                                unconvertibleLineMessage(line.stock.unit, error.roundsToZero),
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
                     _state.update {
                         it.copy(
                             isSubmitting = false,
                             isRetryPending = uncertain,
                             submitError = error.toUserMessage(it.lines),
+                            lines = it.lines.markUnconvertible(error),
                         )
                     }
                 },
             )
+        }
+    }
+
+    private fun List<FoodOutflowLine>.markUnconvertible(error: FoodOutflowError): List<FoodOutflowLine> {
+        if (error !is FoodOutflowError.UnconvertibleQuantity) return this
+        return map { line ->
+            if (line.stock.foodId != error.foodId) return@map line
+            line.copy(quantity = line.quantity.withUnconvertibleError(line.stock.unit, error.roundsToZero))
         }
     }
 
@@ -453,32 +436,35 @@ class CreateFoodOutflowViewModel(
         val normalized = raw.trimEnd('.')
         val baseUnit = line.stock.unit
         val typed = decimalThousandths(normalized)
-        val available = decimalThousandths(line.stock.quantity)
-        val inBase: Long? = when (
-            val preview = previewFor(normalized, line.measure, baseUnit, line.stock.measures)
-        ) {
-            null -> typed
-            is BaseQuantityPreview.Converted -> preview.thousandths
-            else -> null
-        }
-        val availableLabel = if (line.measure == baseUnit.baseMeasure) {
-            formatQuantity(line.stock.quantity)
-        } else {
-            formatQuantityWithUnit(line.stock.quantity, baseUnit)
-        }
         when {
             raw.isBlank() -> "Ingresá la cantidad."
             line.measure == EntryMeasure.Unidades && normalized.toLongOrNull() == null ->
                 "Ingresá una cantidad entera mayor a 0."
             typed == null || typed <= 0L -> "Ingresá una cantidad mayor a 0."
-            else -> conversionRule(line.measure, baseUnit, line.stock.measures)(normalized)
-                ?: if (available == null || inBase == null || inBase > available) {
-                    "Disponible: $availableLabel."
-                } else {
-                    null
+            else -> {
+                val preview = previewFor(normalized, line.measure, baseUnit, line.stock.measures)
+                val inBase = when (preview) {
+                    null -> typed
+                    is BaseQuantityPreview.Converted -> preview.thousandths
+                    else -> null
                 }
+                val available = decimalThousandths(line.stock.quantity)
+                conversionMessage(preview, baseUnit)
+                    ?: if (available == null || inBase == null || inBase > available) {
+                        "Disponible: ${availableLabel(line)}."
+                    } else {
+                        null
+                    }
+            }
         }
     }
+
+    private fun availableLabel(line: FoodOutflowLine): String =
+        if (line.measure == line.stock.unit.baseMeasure) {
+            formatQuantity(line.stock.quantity)
+        } else {
+            formatQuantityWithUnit(line.stock.quantity, line.stock.unit)
+        }
 
     private fun decimalThousandths(raw: String): Long? {
         val parts = raw.split('.', limit = 2)

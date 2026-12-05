@@ -18,12 +18,7 @@ enum class FoodUnit {
     ;
 
     /** Short label of the base unit, as in "0,6 kg". */
-    val shortLabel: String
-        get() = when (this) {
-            Unidades -> "u"
-            Kilogramos -> "kg"
-            Litros -> "L"
-        }
+    val shortLabel: String get() = baseMeasure.shortLabel
 }
 
 /**

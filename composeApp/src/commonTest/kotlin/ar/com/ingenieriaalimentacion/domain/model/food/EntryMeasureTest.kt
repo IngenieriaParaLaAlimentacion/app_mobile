@@ -47,11 +47,9 @@ class EntryMeasureTest {
         assertFalse(EntryMeasure.Mililitros.isHousehold)
     }
 
-    @Test fun basePerMeasureDefaultsToOneForTheBaseMeasure() {
+    @Test fun basePerMeasureLooksUpTheListedFactor() {
         val measures = listOf(FoodMeasure(EntryMeasure.Unidades, "0.2"))
-        assertEquals("0.2", measures.basePerMeasure(EntryMeasure.Unidades, FoodUnit.Kilogramos))
-        assertEquals("1", measures.basePerMeasure(EntryMeasure.Kilogramos, FoodUnit.Kilogramos))
-        assertNull(measures.basePerMeasure(EntryMeasure.Taza, FoodUnit.Kilogramos))
-        assertEquals("1", emptyList<FoodMeasure>().basePerMeasure(EntryMeasure.Litros, FoodUnit.Litros))
+        assertEquals("0.2", measures.basePerMeasure(EntryMeasure.Unidades))
+        assertNull(measures.basePerMeasure(EntryMeasure.Taza))
     }
 }

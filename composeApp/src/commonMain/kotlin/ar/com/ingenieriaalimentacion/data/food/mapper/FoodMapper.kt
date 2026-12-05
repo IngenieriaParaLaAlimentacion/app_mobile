@@ -22,13 +22,13 @@ internal fun FoodListItemDto.toDomain(): Food {
     )
 }
 
-/** Strict on `base_unit` (unchanged: an unknown base unit cannot be registered safely), lenient on
- *  `measures` like every other mapper. */
+/** Strict on `base_unit`, lenient on `measures` like every other mapper. */
 internal fun FoodDetailDto.toDomain(): Food {
     val unit = when (baseUnit) {
         "unidades" -> FoodUnit.Unidades
         "kilogramos" -> FoodUnit.Kilogramos
         "litros" -> FoodUnit.Litros
+        // An unknown base unit cannot be registered safely.
         else -> error("Unknown receipt food base unit: $baseUnit")
     }
     return Food(

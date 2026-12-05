@@ -6,6 +6,7 @@ import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptSource
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentWithStatus
 import ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_intake.FoodSearchState
 
@@ -22,7 +23,10 @@ data class ReceiptReviewLine(
     val reviewed: Boolean = false,
     val resolutionError: String? = null,
     val measure: EntryMeasure? = null,
-)
+) {
+    /** The measure [quantity] is typed in once [food] is resolved. */
+    fun measureFor(food: Food): EntryMeasure = measure ?: food.unit.baseMeasure
+}
 
 data class ReceiptFoodIntakeState(
     val destination: ReceiptFoodIntakeDestination? = null,

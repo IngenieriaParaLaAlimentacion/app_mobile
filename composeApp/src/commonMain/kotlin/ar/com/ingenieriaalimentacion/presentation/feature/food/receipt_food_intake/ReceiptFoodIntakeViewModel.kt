@@ -9,7 +9,6 @@ import ar.com.ingenieriaalimentacion.core.validation.onChange
 import ar.com.ingenieriaalimentacion.core.validation.onFocus
 import ar.com.ingenieriaalimentacion.core.validation.showError
 import ar.com.ingenieriaalimentacion.data.network.connectivity.ConnectivityObserver
-import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntake
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntakeLine
@@ -27,14 +26,13 @@ import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
 import ar.com.ingenieriaalimentacion.domain.util.MAX_INTEGER_QUANTITY
 import ar.com.ingenieriaalimentacion.domain.util.ReceiptMeasurePrefill
 import ar.com.ingenieriaalimentacion.domain.util.receiptMeasurePrefill
+import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
 import ar.com.ingenieriaalimentacion.domain.util.sanitizeQuantityInput
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.carryQuantityAcross
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionRule
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.sanitizeForMeasure
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.unconvertibleLineMessage
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.measureQuantityValidator
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.switchedTo
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.wireMeasure
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withServerError
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withUnconvertibleError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -142,17 +140,9 @@ class ReceiptFoodIntakeViewModel(
             }
             is ReceiptFoodIntakeAction.MeasureSelected -> if (editable()) updateLine(action.lineId) { line ->
                 val food = line.food
-                if (food == null || !isSelectable(action.measure, food.unit, food.measures)) {
-                    line
-                } else {
-                    val next = line.copy(measure = action.measure, reviewed = false)
-                    next.copy(
-                        quantity = next.quantity.onChange(
-                            carryQuantityAcross(line.quantity.value, action.measure),
-                            quantityValidator(next),
-                        ),
-                    )
-                }
+                if (food == null || !isSelectable(action.measure, food.unit, food.measures)) return@updateLine line
+                val next = line.copy(measure = action.measure, reviewed = false)
+                next.copy(quantity = next.quantity.switchedTo(action.measure, quantityValidator(next)))
             }
             is ReceiptFoodIntakeAction.LineConfirmed -> if (editable()) updateLine(action.lineId) { line ->
                 val validated = line.quantity.showError(quantityValidator(line))
@@ -355,7 +345,7 @@ class ReceiptFoodIntakeViewModel(
                 NewFoodIntakeLine(
                     foodId = food.id,
                     quantity = it.quantity.value.trimEnd('.'),
-                    measure = wireMeasure(it.measure ?: food.unit.baseMeasure, food.unit, food.measures),
+                    measure = wireMeasure(it.measureFor(food), food.unit, food.measures),
                 )
             },
         )
@@ -391,9 +381,7 @@ class ReceiptFoodIntakeViewModel(
             } else {
                 line.copy(
                     reviewed = false,
-                    quantity = line.quantity.withServerError(
-                        unconvertibleLineMessage(food.unit, failure.roundsToZero),
-                    ),
+                    quantity = line.quantity.withUnconvertibleError(food.unit, failure.roundsToZero),
                 )
             }
         }
@@ -419,13 +407,14 @@ class ReceiptFoodIntakeViewModel(
             else -> null
         }
     }
-    // Keyed on the line's selected measure, exactly like the manual intake.
     private fun quantityValidator(line: ReceiptReviewLine): Validator {
         val food = line.food ?: return { _: String -> "Elegí un alimento." }
-        val measure = line.measure ?: food.unit.baseMeasure
-        return Rules.of(
-            if (measure == EntryMeasure.Unidades) integerValidator else decimalValidator,
-            conversionRule(measure, food.unit, food.measures),
+        return measureQuantityValidator(
+            line.measureFor(food),
+            food.unit,
+            food.measures,
+            integer = integerValidator,
+            decimal = decimalValidator,
         )
     }
     private val commentsValidator: Validator = Rules.of(Rules.maxLength(500, "Máximo 500 caracteres."))

@@ -7,11 +7,9 @@ import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
+import ar.com.ingenieriaalimentacion.domain.util.isPlainDecimal
 
-private val positiveDecimal = Regex("^[0-9]+(\\.[0-9]+)?$")
-
-private fun String.isPositiveDecimal(): Boolean =
-    length <= 64 && positiveDecimal.matches(this) && any { it in '1'..'9' }
+private fun String.isPositiveDecimal(): Boolean = isPlainDecimal(this) && any { it in '1'..'9' }
 
 /**
  * Wire → domain for `measures`. Null (the backend does not ship the feature) and a list with no

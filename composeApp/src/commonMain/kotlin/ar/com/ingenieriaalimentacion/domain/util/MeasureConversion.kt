@@ -23,9 +23,7 @@ sealed interface BaseQuantityPreview {
 /** Largest base-unit line quantity, × 1000 (backend `MAX_LINE_QUANTITY`). */
 const val MAX_BASE_QUANTITY_THOUSANDTHS: Long = 9_999_999_999L
 
-private const val MAX_DECIMAL_TEXT_LENGTH = 64
 private const val MAX_LONG_SAFE_DIGITS = 18
-private val plainDecimal = Regex("^[0-9]+(\\.[0-9]+)?$")
 
 /**
  * Multiplies [quantity] by [basePerMeasure] exactly and rounds half-to-even to the quantum of
@@ -69,7 +67,7 @@ private class ScaledDecimal(val digits: IntArray, val scale: Int) {
 }
 
 private fun parseDecimal(raw: String): ScaledDecimal? {
-    if (raw.isEmpty() || raw.length > MAX_DECIMAL_TEXT_LENGTH || !plainDecimal.matches(raw)) return null
+    if (!isPlainDecimal(raw)) return null
     val whole = raw.substringBefore('.')
     val fraction = raw.substringAfter('.', "")
     return ScaledDecimal((whole + fraction).map { it - '0' }.toIntArray(), fraction.length)

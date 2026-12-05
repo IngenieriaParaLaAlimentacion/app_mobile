@@ -44,7 +44,6 @@ import ar.com.ingenieriaalimentacion.presentation.feature.food.components.Intake
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.MeasureQuantityField
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptPhoto
-import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import com.komoui.components.Spinner
 import ingenieria_alimentacion.composeapp.generated.resources.Res
 import ingenieria_alimentacion.composeapp.generated.resources.ic_mingcute_delete
@@ -267,7 +266,7 @@ private fun ReviewForm(state: ReceiptFoodIntakeState, photo: ReceiptPhoto?,
                 MeasureQuantityField(
                     value = line.quantity.value,
                     error = line.quantity.displayError,
-                    measure = line.measure ?: food.unit.baseMeasure,
+                    measure = line.measureFor(food),
                     baseUnit = food.unit,
                     measures = food.measures,
                     enabled = editable,

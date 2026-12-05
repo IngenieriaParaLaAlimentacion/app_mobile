@@ -4,9 +4,9 @@ import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
+import ar.com.ingenieriaalimentacion.domain.model.food.basePerMeasure
 
 private data class PrintedUnit(val base: FoodUnit, val extraScale: Int)
-private val decimalText = Regex("^[0-9]+(\\.[0-9]+)?$")
 
 /** Entry measure a receipt's printed unit text names, or null for any token not in the table. */
 fun printedEntryMeasure(rawUnitText: String?): EntryMeasure? =
@@ -22,7 +22,7 @@ fun printedEntryMeasure(rawUnitText: String?): EntryMeasure? =
 /** Returns a suggestion only when the printed measurement converts exactly into the food's base unit. */
 fun exactReceiptPrefill(rawQuantity: String?, rawUnitText: String?, baseUnit: FoodUnit): String? {
     val raw = rawQuantity?.trim() ?: return null
-    if (raw.length > 64 || !decimalText.matches(raw)) return null
+    if (!isPlainDecimal(raw)) return null
     val printed = when (printedEntryMeasure(rawUnitText)) {
         EntryMeasure.Kilogramos -> PrintedUnit(FoodUnit.Kilogramos, 0)
         EntryMeasure.Gramos -> PrintedUnit(FoodUnit.Kilogramos, 3)
@@ -73,7 +73,7 @@ fun receiptMeasurePrefill(
     val printed = printedEntryMeasure(rawUnitText)
     val raw = rawQuantity?.trim()
     if (printed != null && printed != baseUnit.baseMeasure && raw != null) {
-        val factor = measures.firstOrNull { it.measure == printed }?.basePerMeasure
+        val factor = measures.basePerMeasure(printed)
         val quantity = normalizedEntryQuantity(raw, printed)
         if (factor != null && quantity != null &&
             previewBaseQuantity(quantity, factor, baseUnit) is BaseQuantityPreview.Converted
@@ -85,13 +85,12 @@ fun receiptMeasurePrefill(
         ?.let { ReceiptMeasurePrefill(baseUnit.baseMeasure, it) }
 }
 
-/** [raw] normalized as the quantity sanitizer would accept it for [measure], or null. */
+/** [raw] without redundant zeros, or null unless [sanitizeForMeasure] accepts it as a positive entry. */
 private fun normalizedEntryQuantity(raw: String, measure: EntryMeasure): String? {
-    if (raw.length > 64 || !decimalText.matches(raw)) return null
+    if (!isPlainDecimal(raw)) return null
     val whole = raw.substringBefore('.').trimStart('0').ifEmpty { "0" }
     val fraction = raw.substringAfter('.', "").trimEnd('0')
-    if (whole.length > MAX_QUANTITY_INTEGER_DIGITS || fraction.length > MAX_QUANTITY_DECIMALS) return null
-    if (measure == EntryMeasure.Unidades && fraction.isNotEmpty()) return null
     if (whole == "0" && fraction.isEmpty()) return null
-    return if (fraction.isEmpty()) whole else "$whole.$fraction"
+    val normalized = if (fraction.isEmpty()) whole else "$whole.$fraction"
+    return normalized.takeIf { sanitizeForMeasure(it, measure) == it }
 }

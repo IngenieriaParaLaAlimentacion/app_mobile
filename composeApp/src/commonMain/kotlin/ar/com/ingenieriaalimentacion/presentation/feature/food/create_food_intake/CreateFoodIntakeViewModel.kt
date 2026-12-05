@@ -9,7 +9,6 @@ import ar.com.ingenieriaalimentacion.core.validation.onChange
 import ar.com.ingenieriaalimentacion.core.validation.onFocus
 import ar.com.ingenieriaalimentacion.core.validation.showError
 import ar.com.ingenieriaalimentacion.data.network.connectivity.ConnectivityObserver
-import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeError
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeFailure
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntake
@@ -21,13 +20,12 @@ import ar.com.ingenieriaalimentacion.domain.usecase.profile.ResolveCurrentEstabl
 import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
 import ar.com.ingenieriaalimentacion.domain.util.MAX_INTEGER_QUANTITY
 import ar.com.ingenieriaalimentacion.domain.util.MAX_QUANTITY
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.carryQuantityAcross
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionRule
+import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.sanitizeForMeasure
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.unconvertibleLineMessage
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.measureQuantityValidator
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.switchedTo
 import ar.com.ingenieriaalimentacion.presentation.feature.food.components.wireMeasure
-import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withServerError
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withUnconvertibleError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -147,17 +145,9 @@ class CreateFoodIntakeViewModel(
             }
 
             is CreateFoodIntakeAction.LineMeasureSelected -> updateLine(action.foodId) { line ->
-                if (!isSelectable(action.measure, line.food.unit, line.food.measures)) {
-                    line
-                } else {
-                    val next = line.copy(measure = action.measure)
-                    next.copy(
-                        quantity = next.quantity.onChange(
-                            carryQuantityAcross(line.quantity.value, action.measure),
-                            validatorFor(next),
-                        ),
-                    )
-                }
+                if (!isSelectable(action.measure, line.food.unit, line.food.measures)) return@updateLine line
+                val next = line.copy(measure = action.measure)
+                next.copy(quantity = next.quantity.switchedTo(action.measure, validatorFor(next)))
             }
 
             is CreateFoodIntakeAction.LineRemoved ->
@@ -283,25 +273,19 @@ class CreateFoodIntakeViewModel(
                         state.copy(
                             isSubmitting = false,
                             submitError = error.toUserMessage(),
-                            lines = if (error is FoodIntakeError.UnconvertibleQuantity) {
-                                state.lines.map { line ->
-                                    if (line.food.id != error.foodId) {
-                                        line
-                                    } else {
-                                        line.copy(
-                                            quantity = line.quantity.withServerError(
-                                                unconvertibleLineMessage(line.food.unit, error.roundsToZero),
-                                            ),
-                                        )
-                                    }
-                                }
-                            } else {
-                                state.lines
-                            },
+                            lines = state.lines.markUnconvertible(error),
                         )
                     }
                 },
             )
+        }
+    }
+
+    private fun List<FoodIntakeLine>.markUnconvertible(error: FoodIntakeError): List<FoodIntakeLine> {
+        if (error !is FoodIntakeError.UnconvertibleQuantity) return this
+        return map { line ->
+            if (line.food.id != error.foodId) return@map line
+            line.copy(quantity = line.quantity.withUnconvertibleError(line.food.unit, error.roundsToZero))
         }
     }
 
@@ -348,9 +332,12 @@ class CreateFoodIntakeViewModel(
 
     // Keyed on the *selected* measure: "3 papas" is integer-only even though papa is kilogramos,
     // and "120 g" of egg is decimal-friendly even though egg is unidades.
-    private fun validatorFor(line: FoodIntakeLine): Validator = Rules.of(
-        if (line.measure == EntryMeasure.Unidades) integerQuantityValidator else decimalQuantityValidator,
-        conversionRule(line.measure, line.food.unit, line.food.measures),
+    private fun validatorFor(line: FoodIntakeLine): Validator = measureQuantityValidator(
+        line.measure,
+        line.food.unit,
+        line.food.measures,
+        integer = integerQuantityValidator,
+        decimal = decimalQuantityValidator,
     )
 
     private val commentsValidator: Validator = Rules.of(

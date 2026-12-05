@@ -114,6 +114,22 @@ class EstablishmentFoodMovementApiTest {
     }
 
     @Test
+    fun `detail lines decode entered and older responses omit it`() = runTest {
+        val withEntered = detailJson.replace(
+            "\"quantity\":\"12.500\"}",
+            "\"quantity\":\"12.500\",\"entered\":{\"quantity\":2,\"measure\":\"taza\"}}",
+        )
+
+        val lines = assertIs<FoodMovementDetailOutcome.Loaded>(
+            api { response(withEntered) }.detail("e1", "m1"),
+        ).response.items
+        val entered = requireNotNull(lines.first().entered)
+        assertEquals("2", entered.quantity?.content)
+        assertEquals("taza", entered.measure)
+        assertNull(lines.last().entered)
+    }
+
+    @Test
     fun `outflow categories decode and older responses may omit category`() = runTest {
         val outPageJson = pageJson.replace("\"direction\":\"in\"", "\"direction\":\"out\"")
             .replace("\"category\":null", "\"category\":\"discard\"")

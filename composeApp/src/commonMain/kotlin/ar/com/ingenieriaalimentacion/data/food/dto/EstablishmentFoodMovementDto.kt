@@ -36,6 +36,7 @@ data class EstablishmentFoodMovementLineDto(
     val food: IdentifierRefDto,
     val unit: String,
     @Serializable(with = QuantitySerializer::class) val quantity: String,
+    val entered: EnteredQuantityDto? = null,
 )
 
 @Serializable

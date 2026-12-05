@@ -34,12 +34,15 @@ data class FoodActivityEstablishmentResponse(
  *
  * Duplicate lines (the same [food] twice in one movement) are legal — there is no unique
  * `(movement_id, food_id)` constraint — and are preserved here verbatim. Never `distinctBy`.
+ *
+ * [entered] is what the user typed when it differs from the base unit.
  */
 @Serializable
 data class FoodActivityLineResponse(
     val food: FoodActivityFoodRefResponse,
     @Serializable(with = QuantitySerializer::class) val quantity: String,
     val unit: String,
+    val entered: EnteredQuantityDto? = null,
 )
 
 /**

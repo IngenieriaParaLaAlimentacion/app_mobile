@@ -1,6 +1,7 @@
 package ar.com.ingenieriaalimentacion.data.food.mapper
 
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodLineRequest
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowCategory
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodOutflow
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodOutflowLine
@@ -27,6 +28,31 @@ class FoodOutflowMapperTest {
         assertNull(request.comments)
         assertEquals("manual", request.source)
         assertEquals(FoodLineRequest("food", "0.750"), request.items.single())
+    }
+
+    @Test
+    fun `a line measure travels as its wire value and a base line carries none`() {
+        val request = NewFoodOutflow(
+            id = "id",
+            establishmentId = "est",
+            occurredAtEpochMillis = 0,
+            category = FoodOutflowCategory.Other,
+            comments = null,
+            items = listOf(
+                NewFoodOutflowLine("papa", "3", EntryMeasure.Unidades),
+                NewFoodOutflowLine("aceite", "2", EntryMeasure.CucharaPostre),
+                NewFoodOutflowLine("arroz", "1.5"),
+            ),
+        ).toRequest("1970-01-01T00:00:00Z")
+
+        assertEquals(
+            listOf(
+                FoodLineRequest("papa", "3", "unidades"),
+                FoodLineRequest("aceite", "2", "cuchara_postre"),
+                FoodLineRequest("arroz", "1.5"),
+            ),
+            request.items,
+        )
     }
 
     @Test

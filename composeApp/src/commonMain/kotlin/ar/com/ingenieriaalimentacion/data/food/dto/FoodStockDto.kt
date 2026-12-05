@@ -12,6 +12,8 @@ import kotlinx.serialization.Serializable
  *
  * [updatedAt] is nullable purely defensively — the column is NOT NULL server-side, but a read path
  * must degrade, never crash the screen.
+ *
+ * [measures] is the food's accepted entry measures (null on a backend without the feature).
  */
 @Serializable
 data class FoodStockItemDto(
@@ -20,6 +22,7 @@ data class FoodStockItemDto(
     val unit: String,
     @Serializable(with = QuantitySerializer::class) val quantity: String,
     @SerialName("updated_at") val updatedAt: String? = null,
+    val measures: List<FoodMeasureDto>? = null,
 )
 
 /** The house envelope, re-declared per feature — there is no generic `PaginatedResponse<T>`. */

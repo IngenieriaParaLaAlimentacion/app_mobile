@@ -9,6 +9,7 @@ data class FoodOutflowProblem(
     @SerialName("food_id") val foodId: String? = null,
     val requested: String? = null,
     val available: String? = null,
+    val reason: String? = null,
 )
 
 const val INSUFFICIENT_STOCK_TYPE = "/errors/insufficient-stock"

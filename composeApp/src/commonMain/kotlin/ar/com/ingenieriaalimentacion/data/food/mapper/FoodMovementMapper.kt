@@ -47,6 +47,7 @@ private fun FoodActivityLineResponse.toDomain(): FoodMovementLine = FoodMovement
     foodName = food.name,
     quantity = quantity,
     unit = unit.toFoodUnitOrKilogramos(),
+    entered = entered.toDomain(),
 )
 
 /** Same fallback policy as [FoodMapper]'s catalog mapping: an unrecognized unit degrades to

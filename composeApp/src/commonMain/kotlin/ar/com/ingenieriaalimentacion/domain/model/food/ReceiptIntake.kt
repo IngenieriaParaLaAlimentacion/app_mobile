@@ -19,7 +19,16 @@ enum class ReceiptSource { Photo, ManualFallback }
 
 enum class ReceiptError {
     InvalidImage, SourceTooLarge, TooLarge, MismatchedContent, InvalidData, AccessDenied,
-    EstablishmentNotFound, FoodNotFound, Unauthorized, Retryable,
+    EstablishmentNotFound, FoodNotFound, Unauthorized, Retryable, UnconvertibleQuantity,
 }
 
-class ReceiptFailure(val kind: ReceiptError, cause: Throwable? = null) : Exception(kind.name, cause)
+/**
+ * [foodId] and [roundsToZero] are set only for [ReceiptError.UnconvertibleQuantity], so the review
+ * screen can mark the offending line.
+ */
+class ReceiptFailure(
+    val kind: ReceiptError,
+    cause: Throwable? = null,
+    val foodId: String? = null,
+    val roundsToZero: Boolean = false,
+) : Exception(kind.name, cause)

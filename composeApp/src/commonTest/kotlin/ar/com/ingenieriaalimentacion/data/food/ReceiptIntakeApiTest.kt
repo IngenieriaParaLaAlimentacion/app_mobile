@@ -42,7 +42,10 @@ class ReceiptIntakeApiTest {
     private val request = FoodIntakeRequest("intake-1", "e1", "2026-09-06T12:00:00Z", null,
         "photo", "foundation", false, listOf(FoodLineRequest("food-1", "1.250")))
 
-    private fun api(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): ReceiptIntakeApi {
+    private fun api(
+        json: Json = this.json,
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ): ReceiptIntakeApi {
         val client = HttpClient(MockEngine(handler)) {
             install(ContentNegotiation) { json(json) }
             install(HttpTimeout)
@@ -108,6 +111,48 @@ class ReceiptIntakeApiTest {
             val client = api { respond("""{"type":"$type"}""", status, problemHeaders()) }
             assertEquals(expected, assertFailsWith<ReceiptFailure> { client.confirm(request, photo) }.kind)
         }
+    }
+
+    @Test fun unconvertibleQuantityCarriesFoodIdAndReason() = runTest {
+        val client = api {
+            respond(
+                """{"type":"/errors/unconvertible-quantity","food_id":"food-1","reason":"rounds_to_zero"}""",
+                HttpStatusCode.UnprocessableEntity,
+                problemHeaders(),
+            )
+        }
+        val failure = assertFailsWith<ReceiptFailure> { client.confirm(request, photo) }
+        assertEquals(ReceiptError.UnconvertibleQuantity, failure.kind)
+        assertEquals("food-1", failure.foodId)
+        assertTrue(failure.roundsToZero)
+    }
+
+    @Test fun unconvertibleQuantityWithoutFoodIdIsInvalidData() = runTest {
+        val client = api {
+            respond(
+                """{"type":"/errors/unconvertible-quantity"}""",
+                HttpStatusCode.UnprocessableEntity,
+                problemHeaders(),
+            )
+        }
+        val failure = assertFailsWith<ReceiptFailure> { client.confirm(request, photo) }
+        assertEquals(ReceiptError.InvalidData, failure.kind)
+    }
+
+    // The production Json encodes defaults; the measure key must still be omitted when unset.
+    @Test fun dataPartCarriesMeasureOnlyWhenSet() = runTest {
+        val parts = mutableListOf<String>()
+        val client = api(Json { ignoreUnknownKeys = true; encodeDefaults = true }) { req ->
+            parts += ((req.body as MultiPartFormDataContent).parts[0] as PartData.FormItem).value
+            respond("{}", HttpStatusCode.Created, jsonHeaders())
+        }
+        client.confirm(
+            request.copy(items = listOf(FoodLineRequest("food-1", "500", measure = "gramos"))),
+            photo,
+        )
+        client.confirm(request, photo)
+        assertTrue(parts[0].contains("\"measure\":\"gramos\""), parts[0])
+        assertFalse(parts[1].contains("\"measure\""), parts[1])
     }
 
     @Test fun cancellationPropagates() = runTest {

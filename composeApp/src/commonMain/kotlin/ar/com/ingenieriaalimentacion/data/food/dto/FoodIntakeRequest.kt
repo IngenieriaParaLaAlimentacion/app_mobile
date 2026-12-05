@@ -1,5 +1,6 @@
 package ar.com.ingenieriaalimentacion.data.food.dto
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -22,11 +23,17 @@ data class FoodIntakeRequest(
     val items: List<FoodLineRequest>,
 )
 
-/** No unit travels with a line — the server resolves it from the referenced food's `base_unit`. */
+/**
+ * One line of an intake or outflow. Without [measure], [quantity] is in the food's `base_unit`;
+ * with it, [quantity] is in that measure and the server converts it. [measure] is omitted from the
+ * body (never sent as `null`) so a line in the base unit is byte-identical to the pre-measures wire.
+ */
 @Serializable
 data class FoodLineRequest(
     @SerialName("food_id") val foodId: String,
     @Serializable(with = QuantitySerializer::class) val quantity: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val measure: String? = null,
 )
 
 const val MANUAL_SOURCE = "manual"

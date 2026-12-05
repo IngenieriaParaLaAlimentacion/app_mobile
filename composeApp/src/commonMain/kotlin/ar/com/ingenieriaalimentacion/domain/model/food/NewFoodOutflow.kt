@@ -9,4 +9,9 @@ data class NewFoodOutflow(
     val items: List<NewFoodOutflowLine>,
 )
 
-data class NewFoodOutflowLine(val foodId: String, val quantity: String)
+/** Same contract as [NewFoodIntakeLine]. */
+data class NewFoodOutflowLine(
+    val foodId: String,
+    val quantity: String,
+    val measure: EntryMeasure? = null,
+)

@@ -11,5 +11,7 @@ internal fun NewFoodOutflow.toRequest(occurredAtIso: String): FoodOutflowRequest
         occurredAt = occurredAtIso,
         category = category.wireValue,
         comments = comments?.trim()?.takeIf(String::isNotBlank),
-        items = items.map { FoodLineRequest(foodId = it.foodId, quantity = it.quantity) },
+        items = items.map {
+            FoodLineRequest(foodId = it.foodId, quantity = it.quantity, measure = it.measure?.wireValue)
+        },
     )

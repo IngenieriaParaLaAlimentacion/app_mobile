@@ -10,26 +10,36 @@ import ar.com.ingenieriaalimentacion.domain.model.food.FoodSearchResult
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntake
 
-internal fun FoodListItemDto.toDomain(): Food = Food(
-    id = id,
-    code = code,
-    name = name,
-    unit = baseUnit.toFoodUnit(),
-    categoryName = category.name,
-)
+internal fun FoodListItemDto.toDomain(): Food {
+    val unit = baseUnit.toFoodUnit()
+    return Food(
+        id = id,
+        code = code,
+        name = name,
+        unit = unit,
+        categoryName = category.name,
+        measures = measures.toDomainMeasures(unit),
+    )
+}
 
-internal fun FoodDetailDto.toDomain(): Food = Food(
-    id = id,
-    code = code,
-    name = name,
-    unit = when (baseUnit) {
+/** Strict on `base_unit` (unchanged: an unknown base unit cannot be registered safely), lenient on
+ *  `measures` like every other mapper. */
+internal fun FoodDetailDto.toDomain(): Food {
+    val unit = when (baseUnit) {
         "unidades" -> FoodUnit.Unidades
         "kilogramos" -> FoodUnit.Kilogramos
         "litros" -> FoodUnit.Litros
         else -> error("Unknown receipt food base unit: $baseUnit")
-    },
-    categoryName = category.name,
-)
+    }
+    return Food(
+        id = id,
+        code = code,
+        name = name,
+        unit = unit,
+        categoryName = category.name,
+        measures = measures.toDomainMeasures(unit),
+    )
+}
 
 internal fun PaginatedFoodsResponse.toDomain(): FoodSearchResult =
     FoodSearchResult(items = items.map { it.toDomain() }, total = total)
@@ -42,7 +52,9 @@ internal fun NewFoodIntake.toRequest(occurredAtIso: String): FoodIntakeRequest =
     comments = comments?.takeIf { it.isNotBlank() },
     originType = originType.wireValue,
     isRecurring = isRecurring,
-    items = items.map { FoodLineRequest(foodId = it.foodId, quantity = it.quantity) },
+    items = items.map {
+        FoodLineRequest(foodId = it.foodId, quantity = it.quantity, measure = it.measure?.wireValue)
+    },
 )
 
 /** `internal`, not `private`: [FoodStockMapper] must degrade unknown units by the same rule, and

@@ -25,7 +25,7 @@ class MeasurementConfirmationTest {
         assertContains(text, "Talla: 160,25 cm")
         assertContains(text, "Fecha: 16/10/2026")
         assertContains(text, "Hora: 21:30 (Argentina)")
-        assertContains(text, "generarían una alerta")
+        assertContains(text, "Revisá los indicadores: IMC adulto.")
     }
 
     @Test
@@ -33,7 +33,7 @@ class MeasurementConfirmationTest {
         val prepared = prepare(subject.copy(birthDate = null), "e", "Escuela", 72.5, 170.0)
         val text = MeasurementConfirmation(1, prepared, "72.5", "170").description
         assertContains(text, "Peso: 72,5 kg")
-        assertContains(text, "Talla: 170 cm")
-        assertFalse(text.contains("generarían una alerta"))
+        assertContains(text, "Longitud o talla: 170 cm")
+        assertFalse(text.contains("Revisá los indicadores"))
     }
 }

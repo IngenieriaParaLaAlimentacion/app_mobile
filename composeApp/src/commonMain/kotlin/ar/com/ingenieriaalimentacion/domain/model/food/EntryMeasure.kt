@@ -7,7 +7,8 @@ import kotlinx.serialization.Serializable
  * A measure a quantity can be typed in: the three base units, their metric siblings, `unidades`,
  * and six household measures. [wireValue] is the backend `EntryMeasure` value.
  *
- * Labels are Spanish UI copy: [shortLabel] is the suffix inside the quantity field, [singular] /
+ * Labels are Spanish UI copy: [shortLabel] is the suffix inside the quantity field (a symbol for
+ * metric measures, a word otherwise), [singular] /
  * [plural] are used when rendering a typed quantity, and [capacityMl] is the household capacity
  * shown in the picker (null for metric measures and `unidades`).
  *
@@ -26,7 +27,7 @@ enum class EntryMeasure(
     @SerialName("kilogramos") Kilogramos("kilogramos", "kg", "kilogramo", "kilogramos"),
     @SerialName("mililitros") Mililitros("mililitros", "ml", "mililitro", "mililitros"),
     @SerialName("litros") Litros("litros", "L", "litro", "litros"),
-    @SerialName("unidades") Unidades("unidades", "u", "unidad", "unidades"),
+    @SerialName("unidades") Unidades("unidades", "unidades", "unidad", "unidades"),
     @SerialName("taza") Taza("taza", "taza", "taza", "tazas", 250),
     @SerialName("vaso") Vaso("vaso", "vaso", "vaso", "vasos", 200),
     @SerialName("cucharon") Cucharon("cucharon", "cucharón", "cucharón", "cucharones", 100),
@@ -40,18 +41,24 @@ enum class EntryMeasure(
     /** `true` for the six household measures. */
     val isHousehold: Boolean get() = capacityMl != null
 
-    /** Picker row title: "Gramos (g)", "Unidades (u)", "Taza (250 ml)". */
+    /** `true` for grams, kilograms, millilitres and litres, which are written as symbols. */
+    val isMetric: Boolean get() = !isHousehold && this != Unidades
+
+    /** Picker row title: "Gramos (g)", "Unidades", "Taza (250 ml)". */
     val optionLabel: String
-        get() = capacityMl?.let { "${singular.capitalized()} ($it ml)" }
-            ?: "${plural.capitalized()} ($shortLabel)"
+        get() = when {
+            capacityMl != null -> "${singular.capitalized()} ($capacityMl ml)"
+            isMetric -> "${plural.capitalized()} ($shortLabel)"
+            else -> plural.capitalized()
+        }
 
     /**
-     * Unit text after a typed quantity: the abbreviation for metric measures and `unidades`
-     * ("500 g", "3 u"), the singular/plural word for household measures ("1 taza", "2 tazas").
-     * [formattedQuantity] is the already formatted number ("1", "1,5").
+     * Unit text after a quantity: the symbol for metric measures ("500 g"), the singular/plural
+     * word otherwise ("1 unidad", "3 unidades", "2 tazas"). [formattedQuantity] is the already
+     * formatted number ("1", "1,5").
      */
     fun unitTextFor(formattedQuantity: String): String = when {
-        !isHousehold -> shortLabel
+        isMetric -> shortLabel
         formattedQuantity == "1" -> singular
         else -> plural
     }

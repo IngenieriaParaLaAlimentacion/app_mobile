@@ -44,14 +44,15 @@ class QuantityFormatTest {
     @Test
     fun `the unit suffix comes from shortLabel`() {
         assertEquals("0,75 kg", formatQuantityWithUnit("0.750", FoodUnit.Kilogramos))
-        assertEquals("12 u", formatQuantityWithUnit("12.000", FoodUnit.Unidades))
+        assertEquals("12 unidades", formatQuantityWithUnit("12.000", FoodUnit.Unidades))
+        assertEquals("1 unidad", formatQuantityWithUnit("1.000", FoodUnit.Unidades))
         assertEquals("1,5 L", formatQuantityWithUnit("1.5", FoodUnit.Litros))
     }
 
     @Test
     fun `a line typed in another measure shows the typed amount then the base amount`() {
         assertEquals(
-            "3 u (0,6 kg)",
+            "3 unidades (0,6 kg)",
             formatLineQuantity("0.600", FoodUnit.Kilogramos, EnteredQuantity("3", EntryMeasure.Unidades)),
         )
         assertEquals(

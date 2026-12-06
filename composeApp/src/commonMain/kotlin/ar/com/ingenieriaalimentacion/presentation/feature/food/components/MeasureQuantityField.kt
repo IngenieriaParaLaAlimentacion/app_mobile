@@ -126,7 +126,7 @@ private fun MeasurePickerSheet(
     }
 }
 
-/** "Unidades (u) · 1 ≈ 0,2 kg"; the base unit and sub-quantum factors show the label alone. */
+/** "Unidades · 1 ≈ 0,2 kg"; the base unit and sub-quantum factors show the label alone. */
 private fun optionTitle(option: FoodMeasure, baseUnit: FoodUnit): String {
     val one = previewBaseQuantity("1", option.basePerMeasure, baseUnit)
     return if (option.measure != baseUnit.baseMeasure && one is BaseQuantityPreview.Converted) {

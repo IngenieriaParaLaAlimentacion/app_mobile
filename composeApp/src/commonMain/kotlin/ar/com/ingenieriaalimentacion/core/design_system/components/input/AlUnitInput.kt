@@ -24,7 +24,7 @@ import org.jetbrains.compose.resources.vectorResource
 /**
  * Numeric field with a unit suffix rendered *inside* the field in the mono data face.
  *
- * Without [onUnitClick] the suffix is fixed, muted text (kg / L / u). With it, the suffix becomes a
+ * Without [onUnitClick] the suffix is fixed, muted text (kg / L / unidades). With it, the suffix becomes a
  * tappable chip (accent text + down chevron, 48 dp touch target) that opens the caller's measure
  * picker; [unitClickLabel] is its accessibility action label.
  *

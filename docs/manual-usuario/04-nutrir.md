@@ -70,7 +70,7 @@ Abrí **Alimentos → Ver todo** en movimientos.
 
 1. Filtrá por dirección del movimiento, fechas, alimento y las opciones disponibles.
 2. Comprobá que la fecha inicial no sea posterior a la final.
-3. Abrí un ingreso o egreso para revisar fecha, responsable, comentarios, alimentos, cantidades y unidad. Si una línea se cargó en otra medida, se muestra lo ingresado y, entre paréntesis, lo registrado en stock; por ejemplo «3 u (0,6 kg)».
+3. Abrí un ingreso o egreso para revisar fecha, responsable, comentarios, alimentos, cantidades y unidad. Si una línea se cargó en otra medida, se muestra lo ingresado y, entre paréntesis, lo registrado en stock; por ejemplo «3 unidades (0,6 kg)».
 4. Si no encontrás un movimiento, quitá los filtros y comprobá el establecimiento.
 
 No confundas **Historial** de tus cargas en la app con el historial completo de movimientos del comedor: pueden tener alcances diferentes.

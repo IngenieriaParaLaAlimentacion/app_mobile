@@ -60,14 +60,16 @@ internal fun previewLabel(
 /** Copy for a conversion that rounds to zero, client- or server-detected. */
 private fun roundsToZeroMessage(baseUnit: FoodUnit): String {
     val quantum = if (baseUnit == FoodUnit.Unidades) "1" else "0,001"
-    return "Equivale a menos de $quantum ${baseUnit.shortLabel}. Ingresá más cantidad o elegí otra medida."
+    return "Equivale a menos de $quantum ${baseUnit.baseMeasure.unitTextFor(quantum)}. " +
+        "Ingresá más cantidad o elegí otra medida."
 }
 
 /** Copy for a conversion [preview] that cannot be registered; null when it can (or is not one). */
 internal fun conversionMessage(preview: BaseQuantityPreview?, baseUnit: FoodUnit): String? =
     when (preview) {
         BaseQuantityPreview.RoundsToZero -> roundsToZeroMessage(baseUnit)
-        BaseQuantityPreview.OverMax -> "Equivale a más de 9.999.999,999 ${baseUnit.shortLabel}."
+        BaseQuantityPreview.OverMax ->
+            "Equivale a más de 9.999.999,999 ${baseUnit.baseMeasure.unitTextFor("9.999.999,999")}."
         null, is BaseQuantityPreview.Converted, BaseQuantityPreview.Invalid -> null
     }
 

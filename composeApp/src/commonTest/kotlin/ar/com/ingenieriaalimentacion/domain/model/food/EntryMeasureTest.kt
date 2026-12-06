@@ -33,16 +33,17 @@ class EntryMeasureTest {
         assertEquals("Taza (250 ml)", EntryMeasure.Taza.optionLabel)
         assertEquals("Cuchara de postre (10 ml)", EntryMeasure.CucharaPostre.optionLabel)
         assertEquals("Gramos (g)", EntryMeasure.Gramos.optionLabel)
-        assertEquals("Unidades (u)", EntryMeasure.Unidades.optionLabel)
+        assertEquals("Unidades", EntryMeasure.Unidades.optionLabel)
     }
 
-    @Test fun householdMeasuresAgreeInNumber() {
+    @Test fun wordMeasuresAgreeInNumberAndMetricOnesUseSymbols() {
         assertEquals("taza", EntryMeasure.Taza.unitTextFor("1"))
         assertEquals("tazas", EntryMeasure.Taza.unitTextFor("2"))
         assertEquals("tazas", EntryMeasure.Taza.unitTextFor("1,5"))
         assertEquals("kg", EntryMeasure.Kilogramos.unitTextFor("1"))
         assertEquals("g", EntryMeasure.Gramos.unitTextFor("500"))
-        assertEquals("u", EntryMeasure.Unidades.unitTextFor("1"))
+        assertEquals("unidad", EntryMeasure.Unidades.unitTextFor("1"))
+        assertEquals("unidades", EntryMeasure.Unidades.unitTextFor("3"))
         assertTrue(EntryMeasure.Cucharadita.isHousehold)
         assertFalse(EntryMeasure.Mililitros.isHousehold)
     }

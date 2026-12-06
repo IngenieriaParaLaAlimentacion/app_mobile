@@ -34,18 +34,20 @@ fun formatQuantity(raw: String): String {
     return if (fracPart.isEmpty()) "$sign$intPart" else "$sign$intPart,$fracPart"
 }
 
-/** `"0.750"` + kilogramos → `"0,75 kg"`. The unit suffix reuses [FoodUnit.shortLabel]. */
-fun formatQuantityWithUnit(raw: String, unit: FoodUnit): String =
-    "${formatQuantity(raw)} ${unit.shortLabel}"
+/** `"0.750"` + kilogramos → `"0,75 kg"`; `"3"` + unidades → `"3 unidades"`. */
+fun formatQuantityWithUnit(raw: String, unit: FoodUnit): String {
+    val number = formatQuantity(raw)
+    return "$number ${unit.baseMeasure.unitTextFor(number)}"
+}
 
-/** "3 u", "500 g", "2 tazas", "1 cucharada": what the user typed, as typed. */
+/** "3 unidades", "500 g", "2 tazas", "1 cucharada": what the user typed, as typed. */
 fun formatEnteredQuantity(entered: EnteredQuantity): String {
     val number = formatQuantity(entered.quantity)
     return "$number ${entered.measure.unitTextFor(number)}"
 }
 
 /**
- * A persisted line: "3 u (0,6 kg)" when it was typed in another measure, else "0,6 kg". The base
+ * A persisted line: "3 unidades (0,6 kg)" when it was typed in another measure, else "0,6 kg". The base
  * amount is always shown, since it is what moved the stock.
  */
 fun formatLineQuantity(quantity: String, unit: FoodUnit, entered: EnteredQuantity?): String {

@@ -1,20 +1,24 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_intake
 
 import ar.com.ingenieriaalimentacion.core.validation.TextFieldState
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentWithStatus
 
 /** Longest `comments` the backend accepts. */
 const val MAX_COMMENTS = 500
 
 /**
- * One line of the intake. The food's [Food.unit] drives both the keyboard and the validator, so a
- * line effectively owns its own validation rule — see `CreateFoodIntakeViewModel.validatorFor`.
+ * One line of the intake: [quantity] is typed in [measure], which starts as the food's base unit.
+ * The selected [measure] drives both the keyboard and the validator, so a line effectively owns its
+ * own validation rule — see `CreateFoodIntakeViewModel.validatorFor`.
  */
 data class FoodIntakeLine(
     val food: Food,
     val quantity: TextFieldState = TextFieldState(),
+    val measure: EntryMeasure = food.unit.baseMeasure,
 )
 
 data class FoodSearchState(

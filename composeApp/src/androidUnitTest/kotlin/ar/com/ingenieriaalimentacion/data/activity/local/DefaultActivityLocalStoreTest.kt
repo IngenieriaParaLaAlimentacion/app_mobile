@@ -138,6 +138,26 @@ class DefaultActivityLocalStoreTest {
     }
 
     @Test
+    fun `v12 migration removes cached food intakes and outflows only`() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        AppDatabase.Schema.create(driver)
+        val local = DefaultActivityLocalStore(AppDatabase(driver).cachedActivityItemQueries,
+            lifecycle = activeSessionLifecycle(),
+            dispatcher = Dispatchers.Unconfined)
+        local.upsertPage(ActivityItemType.FOOD_INTAKE, listOf(row("in:i-1", 1L)))
+        local.upsertPage(ActivityItemType.FOOD_OUTFLOW, listOf(row("out:o-1", 2L)))
+        local.upsertPage(ActivityItemType.SUBJECT, listOf(row("subject-1", 3L)))
+        local.upsertPage(ActivityItemType.MEASUREMENT, listOf(row("measurement-1", 4L)))
+
+        AppDatabase.Schema.migrate(driver, 12L, 13L)
+
+        assertTrue(local.observe(ActivityItemType.FOOD_INTAKE).first().isEmpty())
+        assertTrue(local.observe(ActivityItemType.FOOD_OUTFLOW).first().isEmpty())
+        assertEquals(listOf("subject-1"), local.observe(ActivityItemType.SUBJECT).first().map { it.id })
+        assertEquals(listOf("measurement-1"), local.observe(ActivityItemType.MEASUREMENT).first().map { it.id })
+    }
+
+    @Test
     fun `getPage paginates newest-first`() = runTest {
         val rows = (1..30).map { row("subject-$it", occurredAtMillis = it.toLong()) }
         store.upsertPage(ActivityItemType.SUBJECT, rows, cap = 200)

@@ -37,7 +37,7 @@ import ar.com.ingenieriaalimentacion.domain.model.food.FoodMovementDirection
 import ar.com.ingenieriaalimentacion.domain.model.food.contributionLabel
 import ar.com.ingenieriaalimentacion.domain.model.food.movementTitle
 import ar.com.ingenieriaalimentacion.presentation.common.formatMovementTime
-import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
+import ar.com.ingenieriaalimentacion.presentation.common.formatLineQuantity
 import ar.com.ingenieriaalimentacion.presentation.common.today
 import com.komoui.components.Spinner
 import ingenieria_alimentacion.composeapp.generated.resources.Res
@@ -165,7 +165,7 @@ private fun FoodMovementRow(item: FoodMovement, showDivider: Boolean) {
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = formatQuantityWithUnit(line.quantity, line.unit),
+                            text = formatLineQuantity(line.quantity, line.unit, line.entered),
                             style = AlTheme.typography.dataSmall,
                             color = AlTheme.colors.textBase,
                             textAlign = TextAlign.End,

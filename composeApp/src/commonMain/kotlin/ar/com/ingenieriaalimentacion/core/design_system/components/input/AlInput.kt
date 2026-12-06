@@ -71,7 +71,10 @@ fun AlInput(
 
     if (scrollState != null) {
         val viewportCoordinates = scrollViewport?.coordinates
-        LaunchedEffect(isFocused, isImeVisible, scrollState, fieldCoordinates, viewportCoordinates) {
+        // The IME shrinks the viewport over several frames after isImeVisible flips, so the first
+        // scroll can be clamped by a short form; maxValue grows as it shrinks, which re-runs it.
+        val maxScroll = scrollState.maxValue
+        LaunchedEffect(isFocused, isImeVisible, scrollState, fieldCoordinates, viewportCoordinates, maxScroll) {
             val field = fieldCoordinates
             val viewport = viewportCoordinates
             if (

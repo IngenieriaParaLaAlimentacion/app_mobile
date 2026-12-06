@@ -223,6 +223,9 @@ private fun CreateFoodIntakeForm(
                             onQuantityFocusChange = {
                                 onAction(CreateFoodIntakeAction.LineQuantityFocusChanged(line.food.id, it))
                             },
+                            onMeasureSelected = {
+                                onAction(CreateFoodIntakeAction.LineMeasureSelected(line.food.id, it))
+                            },
                             onRemove = { onAction(CreateFoodIntakeAction.LineRemoved(line.food.id)) },
                         )
                     }

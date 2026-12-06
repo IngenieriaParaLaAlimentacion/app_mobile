@@ -14,6 +14,9 @@ enum class FoodMovementDirection { Intake, Outflow }
  * [ar.com.ingenieriaalimentacion.presentation.common.formatQuantity].
  *
  * Two lines with the same [foodId] in one movement are legal and must both render.
+ *
+ * [quantity] / [unit] are always the base-unit amount; [entered] is what the user typed when the
+ * line was registered in another measure, or null.
  */
 @Serializable
 data class FoodMovementLine(
@@ -21,6 +24,7 @@ data class FoodMovementLine(
     val foodName: String,
     val quantity: String,
     val unit: FoodUnit,
+    val entered: EnteredQuantity? = null,
 )
 
 /**

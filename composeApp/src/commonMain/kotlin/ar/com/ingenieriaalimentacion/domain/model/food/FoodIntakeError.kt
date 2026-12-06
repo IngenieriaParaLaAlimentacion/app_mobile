@@ -20,8 +20,14 @@ sealed interface FoodIntakeError {
     /** 404 `/errors/food-not-found` — a live race, since a catalog food can be deleted outright. */
     data object FoodNotFound : FoodIntakeError
 
-    /** 400 / 422, or a 404 whose `type` this build does not recognize. */
+    /** 400 / 422 (other than unconvertible-quantity), or a 404 whose `type` this build does not recognize. */
     data object InvalidData : FoodIntakeError
+
+    /**
+     * 422 `/errors/unconvertible-quantity`: the line for [foodId] could not be converted to the
+     * food's base unit. [roundsToZero] is true when the amount was too small to register.
+     */
+    data class UnconvertibleQuantity(val foodId: String, val roundsToZero: Boolean) : FoodIntakeError
 
     /** Transport failure or 5xx — the only retryable case. */
     data object Network : FoodIntakeError

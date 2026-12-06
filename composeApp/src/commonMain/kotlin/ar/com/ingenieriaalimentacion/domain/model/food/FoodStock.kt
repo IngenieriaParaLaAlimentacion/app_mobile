@@ -13,6 +13,9 @@ package ar.com.ingenieriaalimentacion.domain.model.food
  * [updatedAtMillis] is the **write** timestamp of the balance, not the movement date: a backdated
  * intake still stamps it with "now". The UI labels it "Actualizado" for exactly that reason, and is
  * null only when the server sent a timestamp this client cannot parse.
+ *
+ * [measures] lists the entry measures an outflow line for this food can be typed in; empty when the
+ * backend does not advertise them.
  */
 data class FoodStockItem(
     val foodId: String,
@@ -22,6 +25,7 @@ data class FoodStockItem(
     val unit: FoodUnit,
     val quantity: String,
     val updatedAtMillis: Long?,
+    val measures: List<FoodMeasure> = emptyList(),
 ) {
     /** `quantity` is exact digits, so "depleted" is a string test, not a numeric comparison. */
     val isDepleted: Boolean get() = quantity.trimStart('0', '.', '-').none { it in '1'..'9' }

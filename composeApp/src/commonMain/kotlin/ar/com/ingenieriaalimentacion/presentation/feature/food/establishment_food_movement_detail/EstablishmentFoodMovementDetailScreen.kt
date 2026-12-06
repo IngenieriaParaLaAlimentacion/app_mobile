@@ -26,7 +26,7 @@ import ar.com.ingenieriaalimentacion.domain.model.food.EstablishmentFoodMovement
 import ar.com.ingenieriaalimentacion.domain.model.food.EstablishmentFoodMovementDirection
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMovementSource
 import ar.com.ingenieriaalimentacion.domain.model.food.contributionLabel
-import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
+import ar.com.ingenieriaalimentacion.presentation.common.formatLineQuantity
 import ar.com.ingenieriaalimentacion.presentation.navigation.Route
 import com.komoui.components.Spinner
 import kotlinx.datetime.TimeZone
@@ -152,7 +152,7 @@ private fun DetailContent(detail: EstablishmentFoodMovementDetail) {
         ) { index, line ->
             AlListRow(
                 title = line.foodName,
-                value = formatQuantityWithUnit(line.quantity, line.unit),
+                value = formatLineQuantity(line.quantity, line.unit, line.entered),
                 showDivider = index != detail.items.lastIndex,
             )
         }

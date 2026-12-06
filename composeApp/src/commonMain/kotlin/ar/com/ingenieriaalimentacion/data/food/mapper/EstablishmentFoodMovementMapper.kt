@@ -53,6 +53,7 @@ internal fun EstablishmentFoodMovementDetailDto.toDomain() = EstablishmentFoodMo
             foodName = line.food.name,
             unit = line.unit.toFoodUnit(),
             quantity = line.quantity,
+            entered = line.entered.toDomain(),
         )
     },
 )

@@ -12,10 +12,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ar.com.ingenieriaalimentacion.core.design_system.components.button.AlIconButton
-import ar.com.ingenieriaalimentacion.core.design_system.components.input.AlUnitInput
 import ar.com.ingenieriaalimentacion.core.design_system.theme.AlTheme
-import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.presentation.common.formatQuantityWithUnit
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.MeasureQuantityField
 import ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_outflow.FoodOutflowLine
 import ingenieria_alimentacion.composeapp.generated.resources.Res
 import ingenieria_alimentacion.composeapp.generated.resources.ic_mingcute_delete
@@ -28,6 +28,7 @@ fun FoodOutflowLineRow(
     isImeVisible: Boolean,
     onQuantityChange: (String) -> Unit,
     onQuantityFocusChange: (Boolean) -> Unit,
+    onMeasureSelected: (EntryMeasure) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -70,16 +71,16 @@ fun FoodOutflowLineRow(
             style = AlTheme.typography.label,
             color = AlTheme.colors.textBase,
         )
-        AlUnitInput(
-            modifier = Modifier.fillMaxWidth(),
+        MeasureQuantityField(
             value = line.quantity.value,
+            error = line.quantity.displayError,
+            measure = line.measure,
+            baseUnit = line.stock.unit,
+            measures = line.stock.measures,
+            enabled = enabled,
             onValueChange = onQuantityChange,
             onFocusChange = onQuantityFocusChange,
-            unit = line.stock.unit.shortLabel,
-            error = line.quantity.displayError,
-            enabled = enabled,
-            integerOnly = line.stock.unit == FoodUnit.Unidades,
-            label = "Cantidad",
+            onMeasureSelected = onMeasureSelected,
             scrollState = scrollState,
             isImeVisible = isImeVisible,
         )

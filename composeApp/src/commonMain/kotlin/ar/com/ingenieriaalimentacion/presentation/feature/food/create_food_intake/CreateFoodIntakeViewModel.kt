@@ -11,7 +11,6 @@ import ar.com.ingenieriaalimentacion.core.validation.showError
 import ar.com.ingenieriaalimentacion.data.network.connectivity.ConnectivityObserver
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeError
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeFailure
-import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntake
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodIntakeLine
 import ar.com.ingenieriaalimentacion.domain.model.profile.CurrentEstablishmentResult
@@ -21,8 +20,12 @@ import ar.com.ingenieriaalimentacion.domain.usecase.profile.ResolveCurrentEstabl
 import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
 import ar.com.ingenieriaalimentacion.domain.util.MAX_INTEGER_QUANTITY
 import ar.com.ingenieriaalimentacion.domain.util.MAX_QUANTITY
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeIntegerInput
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeQuantityInput
+import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.measureQuantityValidator
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.switchedTo
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.wireMeasure
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withUnconvertibleError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,16 +136,18 @@ class CreateFoodIntakeViewModel(
             }
 
             is CreateFoodIntakeAction.LineQuantityChanged -> updateLine(action.foodId) { line ->
-                val validator = validatorFor(line.food.unit)
-                val sanitized = when (line.food.unit) {
-                    FoodUnit.Unidades -> sanitizeIntegerInput(action.value)
-                    else -> sanitizeQuantityInput(action.value)
-                }
-                line.copy(quantity = line.quantity.onChange(sanitized, validator))
+                val sanitized = sanitizeForMeasure(action.value, line.measure)
+                line.copy(quantity = line.quantity.onChange(sanitized, validatorFor(line)))
             }
 
             is CreateFoodIntakeAction.LineQuantityFocusChanged -> updateLine(action.foodId) { line ->
-                line.copy(quantity = line.quantity.onFocus(action.focused, validatorFor(line.food.unit)))
+                line.copy(quantity = line.quantity.onFocus(action.focused, validatorFor(line)))
+            }
+
+            is CreateFoodIntakeAction.LineMeasureSelected -> updateLine(action.foodId) { line ->
+                if (!isSelectable(action.measure, line.food.unit, line.food.measures)) return@updateLine line
+                val next = line.copy(measure = action.measure)
+                next.copy(quantity = next.quantity.switchedTo(action.measure, validatorFor(next)))
             }
 
             is CreateFoodIntakeAction.LineRemoved ->
@@ -236,7 +241,7 @@ class CreateFoodIntakeViewModel(
             comments = current.comments.showError(commentsValidator),
             originError = if (current.originType == null) "Seleccioná el origen del alimento." else null,
             recurrenceError = if (current.isRecurring == null) "Seleccioná el tipo de aporte." else null,
-            lines = current.lines.map { it.copy(quantity = it.quantity.showError(validatorFor(it.food.unit))) },
+            lines = current.lines.map { it.copy(quantity = it.quantity.showError(validatorFor(it))) },
         )
 
         val intake = buildIntake(validated)
@@ -263,9 +268,24 @@ class CreateFoodIntakeViewModel(
                     // The form and the intakeId are untouched: tapping Guardar again re-sends the
                     // same id, which the server answers 200 to if the first attempt actually
                     // landed. A retry can never inflate the stock.
-                    _state.update { it.copy(isSubmitting = false, submitError = error.toUserMessage()) }
+                    // A 422 persisted nothing, so re-sending the same id after the fix is safe.
+                    _state.update { state ->
+                        state.copy(
+                            isSubmitting = false,
+                            submitError = error.toUserMessage(),
+                            lines = state.lines.markUnconvertible(error),
+                        )
+                    }
                 },
             )
+        }
+    }
+
+    private fun List<FoodIntakeLine>.markUnconvertible(error: FoodIntakeError): List<FoodIntakeLine> {
+        if (error !is FoodIntakeError.UnconvertibleQuantity) return this
+        return map { line ->
+            if (line.food.id != error.foodId) return@map line
+            line.copy(quantity = line.quantity.withUnconvertibleError(line.food.unit, error.roundsToZero))
         }
     }
 
@@ -291,13 +311,15 @@ class CreateFoodIntakeViewModel(
                     // The sanitizer already normalized the separator as the user typed; a trailing
                     // "12." would not survive the server's Decimal parse, so trim it here.
                     quantity = it.quantity.value.trimEnd('.'),
+                    measure = wireMeasure(it.measure, it.food.unit, it.food.measures),
                 )
             },
         )
     }
 
-    // digitsInRange goes through toIntOrNull, so "12.5" fails it — exactly the integer rule.
-    // The backend does NOT enforce this (it accepts 12.5 eggs); the check is client-side only.
+    // Applies to the `unidades` *measure*. digitsInRange goes through toIntOrNull, so "12.5" fails
+    // it — exactly the integer rule. On a base-unit `unidades` line the backend does NOT enforce
+    // this (it accepts 12.5 eggs); the check is client-side only.
     private val integerQuantityValidator: Validator = Rules.of(
         Rules.required("Ingresá la cantidad."),
         Rules.digitsInRange(1..MAX_INTEGER_QUANTITY, "Ingresá una cantidad entera mayor a 0."),
@@ -308,10 +330,15 @@ class CreateFoodIntakeViewModel(
         Rules.decimalInRange(0.0, MAX_QUANTITY, "Cantidad entre 0 y 9.999.999,999."),
     )
 
-    private fun validatorFor(unit: FoodUnit): Validator = when (unit) {
-        FoodUnit.Unidades -> integerQuantityValidator
-        else -> decimalQuantityValidator
-    }
+    // Keyed on the *selected* measure: "3 papas" is integer-only even though papa is kilogramos,
+    // and "120 g" of egg is decimal-friendly even though egg is unidades.
+    private fun validatorFor(line: FoodIntakeLine): Validator = measureQuantityValidator(
+        line.measure,
+        line.food.unit,
+        line.food.measures,
+        integer = integerQuantityValidator,
+        decimal = decimalQuantityValidator,
+    )
 
     private val commentsValidator: Validator = Rules.of(
         Rules.maxLength(MAX_COMMENTS, "Máximo $MAX_COMMENTS caracteres."),

@@ -25,6 +25,7 @@ data class EstablishmentFoodMovementLine(
     val foodName: String,
     val unit: FoodUnit,
     val quantity: String,
+    val entered: EnteredQuantity? = null,
 )
 
 enum class FoodMovementSource { Manual, Photo }

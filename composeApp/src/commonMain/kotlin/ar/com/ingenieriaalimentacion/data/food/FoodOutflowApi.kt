@@ -6,6 +6,8 @@ import ar.com.ingenieriaalimentacion.data.food.dto.FoodOutflowProblem
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodOutflowRequest
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodOutflowResponse
 import ar.com.ingenieriaalimentacion.data.food.dto.INSUFFICIENT_STOCK_TYPE
+import ar.com.ingenieriaalimentacion.data.food.dto.ROUNDS_TO_ZERO_REASON
+import ar.com.ingenieriaalimentacion.data.food.dto.UNCONVERTIBLE_QUANTITY_TYPE
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.post
@@ -23,7 +25,19 @@ class FoodOutflowApi(private val client: HttpClient) {
         }
         when (response.status.value) {
             200, 201 -> FoodOutflowUploadOutcome.Created(response.body())
-            400, 422 -> FoodOutflowUploadOutcome.InvalidData
+            400 -> FoodOutflowUploadOutcome.InvalidData
+            422 -> {
+                val problem = response.problem()
+                val foodId = problem?.foodId
+                if (problem?.type == UNCONVERTIBLE_QUANTITY_TYPE && foodId != null) {
+                    FoodOutflowUploadOutcome.UnconvertibleQuantity(
+                        foodId = foodId,
+                        roundsToZero = problem.reason == ROUNDS_TO_ZERO_REASON,
+                    )
+                } else {
+                    FoodOutflowUploadOutcome.InvalidData
+                }
+            }
             401 -> FoodOutflowUploadOutcome.Unauthorized
             403 -> FoodOutflowUploadOutcome.EstablishmentAccessDenied
             404 -> when (response.problem()?.type) {
@@ -69,6 +83,7 @@ sealed interface FoodOutflowUploadOutcome {
     data object EstablishmentNotFound : FoodOutflowUploadOutcome
     data object FoodNotFound : FoodOutflowUploadOutcome
     data object InvalidData : FoodOutflowUploadOutcome
+    data class UnconvertibleQuantity(val foodId: String, val roundsToZero: Boolean) : FoodOutflowUploadOutcome
     data object Unauthorized : FoodOutflowUploadOutcome
     data class Retryable(val cause: Throwable?) : FoodOutflowUploadOutcome
 }

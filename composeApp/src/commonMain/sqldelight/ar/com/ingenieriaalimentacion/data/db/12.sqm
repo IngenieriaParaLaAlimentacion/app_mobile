@@ -1,0 +1,3 @@
+-- v12 -> v13: FoodMovement cached payloads now carry FoodMovementLine.entered (the quantity and
+-- measure the user typed). Read-through only; refresh from /users/me/activity when online.
+DELETE FROM CachedActivityItem WHERE type IN ('FOOD_INTAKE', 'FOOD_OUTFLOW');

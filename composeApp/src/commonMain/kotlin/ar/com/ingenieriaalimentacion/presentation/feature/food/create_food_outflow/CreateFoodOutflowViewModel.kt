@@ -9,11 +9,11 @@ import ar.com.ingenieriaalimentacion.core.validation.onChange
 import ar.com.ingenieriaalimentacion.core.validation.onFocus
 import ar.com.ingenieriaalimentacion.core.validation.showError
 import ar.com.ingenieriaalimentacion.data.network.connectivity.ConnectivityObserver
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowError
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowFailure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodStockFilters
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodStockItem
-import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodOutflow
 import ar.com.ingenieriaalimentacion.domain.model.food.NewFoodOutflowLine
 import ar.com.ingenieriaalimentacion.domain.model.food.StockSortOrder
@@ -22,10 +22,15 @@ import ar.com.ingenieriaalimentacion.domain.usecase.food.CreateFoodOutflowUseCas
 import ar.com.ingenieriaalimentacion.domain.usecase.food.GetFoodCategoriesUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.food.GetFoodStockPageUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.ResolveCurrentEstablishmentUseCase
+import ar.com.ingenieriaalimentacion.domain.util.BaseQuantityPreview
 import ar.com.ingenieriaalimentacion.domain.util.IdGenerator
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeIntegerInput
-import ar.com.ingenieriaalimentacion.domain.util.sanitizeQuantityInput
-import ar.com.ingenieriaalimentacion.presentation.common.formatQuantity
+import ar.com.ingenieriaalimentacion.domain.util.sanitizeForMeasure
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.conversionMessage
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.isSelectable
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.previewFor
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.switchedTo
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.wireMeasure
+import ar.com.ingenieriaalimentacion.presentation.feature.food.components.withUnconvertibleError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -142,11 +147,13 @@ class CreateFoodOutflowViewModel(
             CreateFoodOutflowAction.LoadMoreStock -> loadMoreStock()
             is CreateFoodOutflowAction.FoodPicked -> pickFood(action.item)
             is CreateFoodOutflowAction.LineQuantityChanged -> updateLine(action.foodId) { line ->
-                val value = when (line.stock.unit) {
-                    FoodUnit.Unidades -> sanitizeIntegerInput(action.value)
-                    else -> sanitizeQuantityInput(action.value)
-                }
+                val value = sanitizeForMeasure(action.value, line.measure)
                 line.copy(quantity = line.quantity.onChange(value, validatorFor(line)))
+            }
+            is CreateFoodOutflowAction.LineMeasureSelected -> updateLine(action.foodId) { line ->
+                if (!isSelectable(action.measure, line.stock.unit, line.stock.measures)) return@updateLine line
+                val next = line.copy(measure = action.measure)
+                next.copy(quantity = next.quantity.switchedTo(action.measure, validatorFor(next)))
             }
             is CreateFoodOutflowAction.LineQuantityFocusChanged -> updateLine(action.foodId) { line ->
                 line.copy(quantity = line.quantity.onFocus(action.focused, validatorFor(line)))
@@ -379,10 +386,19 @@ class CreateFoodOutflowViewModel(
                             isSubmitting = false,
                             isRetryPending = uncertain,
                             submitError = error.toUserMessage(it.lines),
+                            lines = it.lines.markUnconvertible(error),
                         )
                     }
                 },
             )
+        }
+    }
+
+    private fun List<FoodOutflowLine>.markUnconvertible(error: FoodOutflowError): List<FoodOutflowLine> {
+        if (error !is FoodOutflowError.UnconvertibleQuantity) return this
+        return map { line ->
+            if (line.stock.foodId != error.foodId) return@map line
+            line.copy(quantity = line.quantity.withUnconvertibleError(line.stock.unit, error.roundsToZero))
         }
     }
 
@@ -402,23 +418,41 @@ class CreateFoodOutflowViewModel(
             category = category,
             comments = state.comments.value.trim().takeIf(String::isNotBlank),
             items = state.lines.map {
-                NewFoodOutflowLine(it.stock.foodId, it.quantity.value.trimEnd('.'))
+                NewFoodOutflowLine(
+                    foodId = it.stock.foodId,
+                    quantity = it.quantity.value.trimEnd('.'),
+                    measure = wireMeasure(it.measure, it.stock.unit, it.stock.measures),
+                )
             },
         )
     }
 
+    // The stock check compares *base-unit* thousandths: the typed amount itself for a base-unit
+    // line, the converted preview (rounded exactly as the server will) for any other measure.
     private fun validatorFor(line: FoodOutflowLine): Validator = { raw ->
         val normalized = raw.trimEnd('.')
-        val entered = decimalThousandths(normalized)
-        val available = decimalThousandths(line.stock.quantity)
+        val baseUnit = line.stock.unit
+        val typed = decimalThousandths(normalized)
         when {
             raw.isBlank() -> "Ingresá la cantidad."
-            line.stock.unit == FoodUnit.Unidades && normalized.toLongOrNull() == null ->
+            line.measure == EntryMeasure.Unidades && normalized.toLongOrNull() == null ->
                 "Ingresá una cantidad entera mayor a 0."
-            entered == null || entered <= 0L -> "Ingresá una cantidad mayor a 0."
-            available == null || entered > available ->
-                "Disponible: ${formatQuantity(line.stock.quantity)}."
-            else -> null
+            typed == null || typed <= 0L -> "Ingresá una cantidad mayor a 0."
+            else -> {
+                val preview = previewFor(normalized, line.measure, baseUnit, line.stock.measures)
+                val inBase = when (preview) {
+                    null -> typed
+                    is BaseQuantityPreview.Converted -> preview.thousandths
+                    else -> null
+                }
+                val available = decimalThousandths(line.stock.quantity)
+                conversionMessage(preview, baseUnit)
+                    ?: if (available == null || inBase == null || inBase > available) {
+                        "Disponible: ${line.availableLabel()}."
+                    } else {
+                        null
+                    }
+            }
         }
     }
 

@@ -3,8 +3,9 @@ package ar.com.ingenieriaalimentacion.domain.model.food
 import kotlinx.serialization.Serializable
 
 /**
- * Unit a food's quantity is expressed in. It comes from the catalog's `base_unit` and is never
- * chosen by the user — the catalog decides it, and the wire body carries no unit at all.
+ * Base unit of a food: the unit its stock balance and every persisted `quantity` are kept in. It
+ * comes from the catalog's `base_unit`. A user may type a line in another [EntryMeasure] the food
+ * advertises; the server converts it to this unit.
  *
  * `@Serializable` because it is reachable from [FoodMovement], whose JSON *is* the cached
  * `CachedActivityItem.payloadJson`.
@@ -16,22 +17,22 @@ enum class FoodUnit {
     Litros,
     ;
 
-    /** Short label rendered as the fixed suffix inside the quantity field. */
-    val shortLabel: String
-        get() = when (this) {
-            Unidades -> "u"
-            Kilogramos -> "kg"
-            Litros -> "L"
-        }
+    /** Short label of the base unit, as in "0,6 kg". */
+    val shortLabel: String get() = baseMeasure.shortLabel
 }
 
-/** A catalog row as the typeahead needs it. */
+/**
+ * A catalog row as the typeahead needs it. [measures] lists the entry measures the food accepts,
+ * base unit included; it is empty when the backend does not advertise measures, and then a line
+ * can only be typed in [unit].
+ */
 data class Food(
     val id: String,
     val code: String,
     val name: String,
     val unit: FoodUnit,
     val categoryName: String,
+    val measures: List<FoodMeasure> = emptyList(),
 )
 
 /**

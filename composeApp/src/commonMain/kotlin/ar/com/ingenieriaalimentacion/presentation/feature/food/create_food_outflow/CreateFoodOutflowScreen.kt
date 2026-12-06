@@ -200,6 +200,9 @@ private fun OutflowForm(
                             onQuantityFocusChange = {
                                 onAction(CreateFoodOutflowAction.LineQuantityFocusChanged(line.stock.foodId, it))
                             },
+                            onMeasureSelected = {
+                                onAction(CreateFoodOutflowAction.LineMeasureSelected(line.stock.foodId, it))
+                            },
                             onRemove = { onAction(CreateFoodOutflowAction.LineRemoved(line.stock.foodId)) },
                         )
                     }

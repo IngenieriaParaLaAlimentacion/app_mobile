@@ -4,7 +4,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,7 +24,7 @@ import org.jetbrains.compose.resources.vectorResource
  * Numeric field with a unit suffix rendered *inside* the field in the mono data face.
  *
  * Without [onUnitClick] the suffix is fixed, muted text (kg / L / unidades). With it, the suffix becomes a
- * tappable chip (accent text + down chevron, 48 dp touch target) that opens the caller's measure
+ * tappable chip (accent text + down chevron) that opens the caller's measure
  * picker; [unitClickLabel] is its accessibility action label.
  *
  * [integerOnly] picks `KeyboardType.Number` (no decimal separator) over `Decimal`.
@@ -69,8 +68,9 @@ fun AlUnitInput(
             } else {
                 val tint = if (enabled) AlTheme.colors.accent else AlTheme.colors.textMuted
                 Row(
+                    // No min height here: it would stretch the field past the standard 44 dp.
+                    // Compose already widens a small clickable's touch area to 48 dp.
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
                         .clickable(
                             enabled = enabled,
                             role = Role.Button,

@@ -130,7 +130,11 @@ internal class GrowthAssessmentEvaluator(private val reference: GrowthReference)
         val row = table.row(measurement.subject.sex, months) ?: return missing
         val value = when (indicator) {
             MeasurementIndicator.WeightForAge -> measurement.weightKg
-            MeasurementIndicator.BmiForAge -> if (measurement.heightCm > 0.0) measurement.bmi() else null
+            // WHO computes BMI-for-age from the stature converted to the posture of the same age's height table.
+            MeasurementIndicator.BmiForAge -> reference.referenceFor(MeasurementIndicator.HeightForAge, months)
+                ?.let { statureValue(measurement, it) }
+                ?.takeIf { it > 0.0 }
+                ?.let { measurement.weightKg / (it / 100.0).pow(2) }
             else -> statureValue(measurement, table)
         }
         if (value == null || !value.isFinite() || value <= 0.0) return missing

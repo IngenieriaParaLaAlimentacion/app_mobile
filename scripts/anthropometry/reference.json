@@ -1,5 +1,5 @@
 {
-  "backend_commit": "f1fb9eae943e332f208e6afab2eba88393f33923",
+  "backend_commit": "60210e67841ff71f9f52c50a508c7ab783c8af5d",
   "cases": [
     {
       "assessments": [
@@ -3003,7 +3003,7 @@
         },
         {
           "alert": {
-            "detail": "IMC para la edad: Sobrepeso (Z 2.68)",
+            "detail": "IMC para la edad: Sobrepeso (Z 2.83)",
             "severity": "medium"
           },
           "classification": "overweight",
@@ -3011,7 +3011,7 @@
           "indicator": "bmi_for_age",
           "reference_version": "who-2006-2007",
           "status": "evaluated",
-          "z_score": 2.682951400198069
+          "z_score": 2.8271344204564226
         },
         {
           "alert": null,
@@ -20801,5 +20801,5 @@
     "schema_version": 1,
     "version": "who-2006-2007"
   },
-  "sha256": "93389831d01baeecd12e0bbd837893dfd1f8bfa9a4ae82a2a97993a703199562"
+  "sha256": "f075929561b3145d57e24fd31c27296ac82dddca443dd72bdacaa3ab99999b92"
 }

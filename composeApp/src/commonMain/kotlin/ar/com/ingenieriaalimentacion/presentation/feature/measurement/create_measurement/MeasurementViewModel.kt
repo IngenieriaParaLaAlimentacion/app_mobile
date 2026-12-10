@@ -24,8 +24,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
@@ -38,15 +39,22 @@ class MeasurementViewModel(
     private val now: () -> Instant,
 ) : ViewModel() {
 
-    private fun currentMeasurementDateTime(): LocalDateTime {
-        val value = now().toLocalDateTime(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE)
-        return LocalDateTime(value.year, value.monthNumber, value.dayOfMonth, value.hour, value.minute)
+    private fun today(): LocalDate = now().toLocalDateTime(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE).date
+
+    /**
+     * Only the day is entered. A measurement taken today keeps the capture instant, so it can
+     * never land in the future; an earlier day is stored at its Argentina noon.
+     */
+    private fun measuredAt(date: LocalDate): Instant {
+        val current = now()
+        return if (date == current.toLocalDateTime(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE).date) current
+        else date.atTime(PAST_DAY_TIME).toInstant(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE)
     }
 
-    private val initialDateTime = currentMeasurementDateTime()
+    private val initialDate = today()
     private val _state = MutableStateFlow(MeasurementState(
-        measuredDateTime = initialDateTime,
-        latestAllowedMeasurementDate = initialDateTime.date,
+        measuredDate = initialDate,
+        latestAllowedMeasurementDate = initialDate,
     ))
     val state = _state.stateIn(
         viewModelScope,
@@ -68,10 +76,8 @@ class MeasurementViewModel(
             action !is MeasurementAction.HeightFocusChanged &&
             action !is MeasurementAction.ObservationFocusChanged
         ) return
-        if (action == MeasurementAction.BackClick &&
-            (_state.value.showMeasurementDatePicker || _state.value.showMeasurementTimePicker)
-        ) {
-            _state.update { it.copy(showMeasurementDatePicker = false, showMeasurementTimePicker = false) }
+        if (action == MeasurementAction.BackClick && _state.value.showMeasurementDatePicker) {
+            _state.update { it.copy(showMeasurementDatePicker = false) }
             return
         }
         if (action == MeasurementAction.BackClick && _state.value.confirmation != null) {
@@ -80,10 +86,10 @@ class MeasurementViewModel(
         }
         when (action) {
             is MeasurementAction.MeasurementDateSelected,
-            is MeasurementAction.MeasurementTimeSelected,
             is MeasurementAction.ObservationChanged,
             is MeasurementAction.WeightChanged,
             is MeasurementAction.HeightChanged,
+            is MeasurementAction.StatureMethodChanged,
             is MeasurementAction.SubjectSelected,
             is MeasurementAction.EstablishmentSelected,
             MeasurementAction.ChangeSubjectClick,
@@ -93,39 +99,23 @@ class MeasurementViewModel(
         }
         when (action) {
             MeasurementAction.MeasurementDatePickerOpen -> {
-                if (_state.value.confirmation == null && !_state.value.showMeasurementTimePicker) {
+                if (_state.value.confirmation == null) {
                     _state.update { it.copy(
                         showMeasurementDatePicker = true,
-                        latestAllowedMeasurementDate = currentMeasurementDateTime().date,
+                        latestAllowedMeasurementDate = today(),
                     ) }
                 }
             }
             MeasurementAction.MeasurementDatePickerDismiss ->
                 _state.update { it.copy(showMeasurementDatePicker = false) }
             is MeasurementAction.MeasurementDateSelected -> {
-                val current = _state.value.measuredDateTime ?: return
-                val maximum = currentMeasurementDateTime().date
+                val maximum = today()
                 _state.update { it.copy(
-                    measuredDateTime = LocalDateTime(action.date, current.time),
+                    measuredDate = action.date,
+                    statureMethodError = null,
                     latestAllowedMeasurementDate = maximum,
                     measurementDateError = if (action.date > maximum) "La fecha no puede ser futura." else null,
                     showMeasurementDatePicker = false,
-                    successMessage = null,
-                    submitError = null,
-                ) }
-            }
-            MeasurementAction.MeasurementTimePickerOpen -> {
-                if (_state.value.confirmation == null && !_state.value.showMeasurementDatePicker) {
-                    _state.update { it.copy(showMeasurementTimePicker = true) }
-                }
-            }
-            MeasurementAction.MeasurementTimePickerDismiss ->
-                _state.update { it.copy(showMeasurementTimePicker = false) }
-            is MeasurementAction.MeasurementTimeSelected -> {
-                val current = _state.value.measuredDateTime ?: return
-                _state.update { it.copy(
-                    measuredDateTime = LocalDateTime(current.date, LocalTime(action.time.hour, action.time.minute)),
-                    showMeasurementTimePicker = false,
                     successMessage = null,
                     submitError = null,
                 ) }
@@ -149,6 +139,9 @@ class MeasurementViewModel(
                     )
                 }
 
+            is MeasurementAction.StatureMethodChanged ->
+                _state.update { it.copy(statureMethod = action.method, statureMethodError = null, successMessage = null) }
+
             is MeasurementAction.HeightFocusChanged ->
                 _state.update { it.copy(height = it.height.onFocus(action.focused, heightValidator)) }
 
@@ -161,7 +154,10 @@ class MeasurementViewModel(
                 _state.update { it.copy(observation = it.observation.onFocus(action.focused, observationValidator)) }
 
             is MeasurementAction.SubjectSelected ->
-                _state.update { it.copy(subject = action.subject, successMessage = null) }
+                _state.update {
+                    val existingMethod = it.statureMethod.takeIf { _ -> it.subject?.id == action.subject.id }
+                    it.copy(subject = action.subject, statureMethod = existingMethod, statureMethodError = null, successMessage = null)
+                }
 
             MeasurementAction.ChangeSubjectClick ->
                 _state.update { it.copy(destination = MeasurementDestination.NavigateToSelectSubject) }
@@ -245,18 +241,21 @@ class MeasurementViewModel(
     private fun submit() {
         val current = _state.value
         if (current.isSubmitting || current.confirmation != null ||
-            current.showMeasurementDatePicker || current.showMeasurementTimePicker ||
+            current.showMeasurementDatePicker ||
             current.isLoadingProfile || current.profileError != null
         ) return
-        val selected = current.measuredDateTime ?: return
-        val maximum = currentMeasurementDateTime().date
+        val selected = current.measuredDate ?: return
+        val maximum = today()
         val validated = current.copy(
             weight = current.weight.showError(weightValidator),
             height = current.height.showError(heightValidator),
             observation = current.observation.showError(observationValidator),
+            statureMethodError = if (current.requiresStatureMethod && current.statureMethod == null) {
+                "Elegí cómo se tomó la medida."
+            } else null,
             establishmentError = if (current.selectedEstablishment == null) "Elegí el establecimiento." else null,
             latestAllowedMeasurementDate = maximum,
-            measurementDateError = if (selected.date > maximum) "La fecha no puede ser futura." else null,
+            measurementDateError = if (selected > maximum) "La fecha no puede ser futura." else null,
         )
         _state.value = validated
         val subject = validated.subject ?: return
@@ -264,19 +263,15 @@ class MeasurementViewModel(
         if (!validated.weight.isValid || !validated.height.isValid || !validated.observation.isValid) return
         val weight = validated.weight.value.toDoubleOrNull() ?: return
         val height = validated.height.value.toDoubleOrNull() ?: return
-        if (validated.measurementDateError != null) return
-        val selectedInstant = selected.toInstant(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE)
-        if (selectedInstant.toLocalDateTime(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE) != selected) {
-            _state.update { it.copy(submitError = "La hora elegida no existe en esa fecha en Argentina. Elegí otra hora.") }
-            return
-        }
+        if (validated.measurementDateError != null || validated.statureMethodError != null) return
         val draft = retryDraft?.takeIf { sameForm(it, validated) } ?: try {
             MeasurementConfirmation(
                 token = ++nextConfirmationToken,
                 prepared = prepareMeasurement(
                     subject, establishment.id, establishment.name, weight, height,
                     observation = validated.observation.value,
-                    measuredAt = selectedInstant,
+                    measuredAt = measuredAt(selected),
+                    statureMethod = validated.effectiveStatureMethod,
                 ),
                 weightText = validated.weight.value,
                 heightText = validated.height.value,
@@ -307,8 +302,9 @@ class MeasurementViewModel(
             measurement.establishmentId == state.selectedEstablishment?.id &&
             measurement.establishmentName == state.selectedEstablishment?.name &&
             draft.weightText == state.weight.value && draft.heightText == state.height.value &&
+            measurement.statureMethod == state.effectiveStatureMethod &&
             measurement.observation == state.observation.value.trim().takeIf { it.isNotEmpty() } &&
-            measurement.measuredAt == state.measuredDateTime?.toInstant(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE)
+            measurement.measuredAt.toLocalDateTime(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE).date == state.measuredDate
     }
 
     private fun persist(draft: MeasurementConfirmation) {
@@ -320,21 +316,22 @@ class MeasurementViewModel(
             createMeasurement(draft.prepared.measurement).fold(
                 onSuccess = {
                     retryDraft = null
-                    val resetDateTime = currentMeasurementDateTime()
+                    val resetDate = today()
                     _state.update {
                         it.copy(
                             weight = TextFieldState(),
                             height = TextFieldState(),
+                            statureMethod = null,
+                            statureMethodError = null,
                             observation = TextFieldState(),
                             confirmation = null,
                             isSubmitting = false,
                             submitError = null,
                             successMessage = "Medición guardada",
-                            measuredDateTime = resetDateTime,
-                            latestAllowedMeasurementDate = resetDateTime.date,
+                            measuredDate = resetDate,
+                            latestAllowedMeasurementDate = resetDate,
                             measurementDateError = null,
                             showMeasurementDatePicker = false,
-                            showMeasurementTimePicker = false,
                         )
                     }
                     syncCoordinator.requestSync()
@@ -357,8 +354,11 @@ class MeasurementViewModel(
     )
 
     private val heightValidator: Validator = Rules.of(
-        Rules.required("Ingresá la talla."),
-        Rules.decimalInRange(20.0, 250.0, "Talla entre 20 y 250 cm."),
+        Rules.required("Ingresá la medida en centímetros."),
+        Rules.decimalInRange(20.0, 250.0, "La medida debe estar entre 20 y 250 cm."),
     )
 
+    private companion object {
+        val PAST_DAY_TIME = LocalTime(12, 0)
+    }
 }

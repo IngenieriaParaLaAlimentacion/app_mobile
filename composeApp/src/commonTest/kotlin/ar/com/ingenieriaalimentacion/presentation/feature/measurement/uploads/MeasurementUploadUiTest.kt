@@ -1,7 +1,11 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.measurement.uploads
 
 import ar.com.ingenieriaalimentacion.core.design_system.components.pill.AlPillTone
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentAlert
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentStatus
 import ar.com.ingenieriaalimentacion.domain.model.measurement.ClinicalAlert
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementAssessment
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementIndicator
 import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementHistoryEntry
 import ar.com.ingenieriaalimentacion.domain.model.subject.SyncState
 import kotlin.test.Test
@@ -39,6 +43,35 @@ class MeasurementUploadUiTest {
         createdAt = 0L,
         updatedAt = 0L,
     )
+
+    @Test
+    fun `infant history displays available and insufficient assessment independently`() {
+        val row = upload(SyncState.Synced, bmi = 22.0).copy(
+            assessments = listOf(
+                MeasurementAssessment(MeasurementIndicator.LengthForAge, AssessmentStatus.InsufficientData, null, null, "who-2006-2007", null),
+                // No reference label (stored before labels existed): falls back to the code's label.
+                MeasurementAssessment(MeasurementIndicator.WeightForAge, AssessmentStatus.Evaluated, "low_weight_for_age", -2.5,
+                    "who-2006-2007", AssessmentAlert("high", "detail")),
+                MeasurementAssessment(MeasurementIndicator.BmiForAge, AssessmentStatus.NotApplicable, null, null, null, null),
+            ),
+        ).toUi()
+        assertEquals(listOf("Sin datos suficientes", "Bajo peso"), row.assessmentRows.map { it.result })
+        assertEquals("Z -2,5", row.assessmentRows.last().z)
+        assertEquals(AlPillTone.Danger, row.assessmentRows.last().tone)
+        assertNull(row.bmiValue)
+        assertNull(row.bmiCategory)
+    }
+
+    @Test
+    fun `reference label wins over the classification code`() {
+        val row = upload(SyncState.Synced, bmi = 14.0).copy(
+            assessments = listOf(
+                MeasurementAssessment(MeasurementIndicator.BmiForAge, AssessmentStatus.Evaluated, "wasted", -2.5,
+                    "who-2006-2007", AssessmentAlert("high", "detail"), classificationLabel = "Emaciado"),
+            ),
+        ).toUi()
+        assertEquals(listOf("Emaciado"), row.assessmentRows.map { it.result })
+    }
 
     @Test
     fun `pending maps to warning pill with no actions but delete`() {
@@ -140,13 +173,10 @@ class MeasurementUploadUiTest {
     }
 
     @Test
-    fun `identity, measurements and time are split into discrete fields`() {
+    fun `identity and measurements are split into discrete fields`() {
         val ui = upload(SyncState.Pending).toUi()
         assertEquals("DNI 42", ui.identity)
         assertEquals("70 kg · 172 cm", ui.measurements)
-        // Time only — the day is carried by the list's date separator. The wall-clock value
-        // depends on TZ, but the HH:mm shape is present.
-        assertTrue(Regex("""\d{2}:\d{2}""").matches(ui.measuredAtLabel))
     }
 
     @Test
@@ -170,9 +200,8 @@ class MeasurementUploadUiTest {
     }
 
     @Test
-    fun `garbage measuredAt falls back to the raw string and carries no grouping instant`() {
+    fun `garbage measuredAt carries no grouping instant`() {
         val ui = upload(SyncState.Pending, measuredAt = "not-a-date").toUi()
-        assertEquals("not-a-date", ui.measuredAtLabel)
         // Null rather than 0: the row groups under "Sin fecha" instead of being stamped 1970.
         assertNull(ui.measuredAtMillis)
     }

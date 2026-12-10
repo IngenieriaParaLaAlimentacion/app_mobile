@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import ar.com.ingenieriaalimentacion.data.db.AppDatabase
 import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementUpload
+import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
 import ar.com.ingenieriaalimentacion.domain.model.subject.SyncState
 import ar.com.ingenieriaalimentacion.fake.activeSessionLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -153,15 +154,19 @@ class DefaultMeasurementLocalStoreTest {
             0,
         )
         AppDatabase.Schema.migrate(driver, 10L, 11L)
+        driver.execute(null, "UPDATE PendingMeasurement SET observation = 'Medición previa' WHERE localId = 'old'", 0)
         AppDatabase.Schema.migrate(driver, 11L, AppDatabase.Schema.version)
         driver.executeQuery(
             null,
-            "SELECT localId, weightKg, observation FROM PendingMeasurement WHERE ownerUserId IS NULL",
+            "SELECT localId, weightKg, observation, statureMethod, assessmentsJson " +
+                "FROM PendingMeasurement WHERE ownerUserId IS NULL",
             { cursor ->
                 assertTrue(cursor.next().value)
                 assertEquals("old", cursor.getString(0))
                 assertEquals(72.5, cursor.getDouble(1))
-                assertEquals(null, cursor.getString(2))
+                assertEquals("Medición previa", cursor.getString(2))
+                assertEquals(null, cursor.getString(3))
+                assertEquals(null, cursor.getString(4))
                 QueryResult.Value(Unit)
             },
             0,
@@ -173,9 +178,13 @@ class DefaultMeasurementLocalStoreTest {
             dispatcher = Dispatchers.Unconfined,
         )
         assertTrue(upgraded.syncable().isEmpty())
-        upgraded.insert(row("new").copy(observation = "Observación nueva"))
+        upgraded.insert(row("new").copy(observation = "Observación nueva", statureMethod = StatureMethod.Recumbent))
         assertEquals(listOf("new"), upgraded.syncable().map { it.localId })
-        assertEquals("Observación nueva", upgraded.all().single().observation)
+        upgraded.markSynced("new", bmi = 25.0, alertsJson = "[]", assessmentsJson = "[]")
+        val new = upgraded.all().single()
+        assertEquals("Observación nueva", new.observation)
+        assertEquals(StatureMethod.Recumbent, new.statureMethod)
+        assertEquals(emptyList(), new.assessments)
         driver.close()
     }
 

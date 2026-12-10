@@ -288,7 +288,7 @@ class MeasurementViewModel(
                     subject, establishment.id, establishment.name, weight, height,
                     observation = validated.observation.value,
                     measuredAt = selectedInstant,
-                    statureMethod = validated.statureMethod,
+                    statureMethod = validated.effectiveStatureMethod,
                 ),
                 weightText = validated.weight.value,
                 heightText = validated.height.value,
@@ -319,7 +319,7 @@ class MeasurementViewModel(
             measurement.establishmentId == state.selectedEstablishment?.id &&
             measurement.establishmentName == state.selectedEstablishment?.name &&
             draft.weightText == state.weight.value && draft.heightText == state.height.value &&
-            measurement.statureMethod == state.statureMethod &&
+            measurement.statureMethod == state.effectiveStatureMethod &&
             measurement.observation == state.observation.value.trim().takeIf { it.isNotEmpty() } &&
             measurement.measuredAt == state.measuredDateTime?.toInstant(PrepareMeasurementUseCase.ARGENTINA_TIME_ZONE)
     }

@@ -33,6 +33,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -440,6 +441,28 @@ class MeasurementViewModelTest {
             assertEquals(captured, repo.persisted.single().measuredAt)
             assertEquals(120.75, repo.persisted.single().weightKg)
             assertEquals("Se verificó la medida", repo.persisted.single().observation)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `posture picked for a child is dropped once the date makes the subject an adult`() = runTest(dispatcher) {
+        val repo = FakeMeasurementRepository()
+        val vm = viewModel(repo, approvedProfile())
+        vm.state.test {
+            awaitState { !it.isLoadingProfile }
+            vm.fill(selectedSubject = subject.copy(birthDate = LocalDate(2007, 9, 1)))
+            vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2026, 8, 15))) // 227 months
+            awaitState { it.measuredDateTime?.date == LocalDate(2026, 8, 15) }
+            vm.onAction(MeasurementAction.StatureMethodChanged(StatureMethod.Recumbent))
+            awaitState { it.statureMethod == StatureMethod.Recumbent && it.showsStatureMethod }
+            vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2026, 10, 16))) // 229 months
+            awaitState { it.measuredDateTime?.date == LocalDate(2026, 10, 16) && !it.showsStatureMethod }
+            vm.onAction(MeasurementAction.Submit)
+            val draft = assertNotNull(awaitState { it.confirmation != null }.confirmation)
+            vm.onAction(MeasurementAction.ConfirmMeasurement(draft.token))
+            awaitState { it.successMessage != null }
+            assertNull(repo.persisted.single().statureMethod)
             cancelAndIgnoreRemainingEvents()
         }
     }

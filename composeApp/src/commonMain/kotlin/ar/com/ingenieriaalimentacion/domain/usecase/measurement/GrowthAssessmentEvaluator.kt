@@ -25,6 +25,9 @@ import kotlin.math.pow
 
 internal val growthReferenceJson = Json { ignoreUnknownKeys = true }
 internal const val INFANT_AGE_LIMIT_MONTHS = 24
+
+/** Last month rated on the WHO length/height-for-age tables, the only indicators the posture changes. */
+internal const val STATURE_METHOD_MAX_MONTHS = 228
 private const val LMS_TAIL_LIMIT = 3.0
 private const val LAMBDA_ZERO_TOLERANCE = 1e-10
 

@@ -251,6 +251,28 @@ private fun MeasurementForm(
                     )
                 }
 
+                val selected = state.measuredDateTime
+                AlSelectField(
+                    label = "Fecha de medición",
+                    value = selected?.date?.let(::formatMeasurementDate).orEmpty(),
+                    onClick = { onAction(MeasurementAction.MeasurementDatePickerOpen) },
+                    enabled = !state.isSubmitting && state.confirmation == null,
+                    error = state.measurementDateError,
+                    required = true,
+                )
+                AlSelectField(
+                    label = "Hora de medición",
+                    value = selected?.time?.let(::formatMeasurementTime).orEmpty(),
+                    onClick = { onAction(MeasurementAction.MeasurementTimePickerOpen) },
+                    enabled = !state.isSubmitting && state.confirmation == null,
+                    required = true,
+                )
+                Text(
+                    "Fecha y hora de Argentina (Buenos Aires)",
+                    color = AlTheme.colors.textMuted,
+                    style = AlTheme.typography.caption,
+                )
+
                 AlInput(
                     label = "Peso (kg)",
                     value = state.weight.value,
@@ -277,7 +299,7 @@ private fun MeasurementForm(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
 
-                if (state.subject != null) {
+                if (state.showsStatureMethod) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.xs)) {
                         Text(
                             text = if (state.requiresStatureMethod) "Posición de la medición" else "Posición de la medición (opcional)",
@@ -314,28 +336,6 @@ private fun MeasurementForm(
                         style = AlTheme.typography.caption,
                     )
                 }
-
-                val selected = state.measuredDateTime
-                AlSelectField(
-                    label = "Fecha de medición",
-                    value = selected?.date?.let(::formatMeasurementDate).orEmpty(),
-                    onClick = { onAction(MeasurementAction.MeasurementDatePickerOpen) },
-                    enabled = !state.isSubmitting && state.confirmation == null,
-                    error = state.measurementDateError,
-                    required = true,
-                )
-                AlSelectField(
-                    label = "Hora de medición",
-                    value = selected?.time?.let(::formatMeasurementTime).orEmpty(),
-                    onClick = { onAction(MeasurementAction.MeasurementTimePickerOpen) },
-                    enabled = !state.isSubmitting && state.confirmation == null,
-                    required = true,
-                )
-                Text(
-                    "Fecha y hora de Argentina (Buenos Aires)",
-                    color = AlTheme.colors.textMuted,
-                    style = AlTheme.typography.caption,
-                )
             }
 
             Column(

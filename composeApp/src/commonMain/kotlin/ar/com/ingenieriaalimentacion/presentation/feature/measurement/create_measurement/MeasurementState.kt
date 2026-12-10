@@ -3,6 +3,7 @@ package ar.com.ingenieriaalimentacion.presentation.feature.measurement.create_me
 import ar.com.ingenieriaalimentacion.core.validation.TextFieldState
 import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
 import ar.com.ingenieriaalimentacion.domain.usecase.measurement.INFANT_AGE_LIMIT_MONTHS
+import ar.com.ingenieriaalimentacion.domain.usecase.measurement.STATURE_METHOD_MAX_MONTHS
 import ar.com.ingenieriaalimentacion.domain.usecase.measurement.completedMonthsAt
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentWithStatus
 import ar.com.ingenieriaalimentacion.domain.model.subject.SubjectSummary
@@ -41,6 +42,17 @@ data class MeasurementState(
 
     val requiresStatureMethod: Boolean
         get() = ageMonths?.let { it < INFANT_AGE_LIMIT_MONTHS } == true
+
+    /**
+     * The posture only changes the length/height-for-age results, rated up to 19 years. Adults
+     * and subjects without a birth date get no such result, so the field is hidden for them.
+     */
+    val showsStatureMethod: Boolean
+        get() = ageMonths?.let { it <= STATURE_METHOD_MAX_MONTHS } == true
+
+    /** The posture to save: a choice left over from a hidden field is never sent. */
+    val effectiveStatureMethod: StatureMethod?
+        get() = statureMethod.takeIf { showsStatureMethod }
 
     val statureLabel: String
         get() = when {

@@ -35,8 +35,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MeasurementViewModelTest {
@@ -370,7 +368,6 @@ class MeasurementViewModelTest {
             MeasurementAction.EstablishmentSelected(establishment("b", EstablishmentStatus.Approved)),
             MeasurementAction.ChangeSubjectClick,
             MeasurementAction.MeasurementDateSelected(LocalDate(2024, 5, 2)),
-            MeasurementAction.MeasurementTimeSelected(LocalTime(10, 45)),
         )
         for (change in changes) {
             val repo = FakeMeasurementRepository()
@@ -453,11 +450,11 @@ class MeasurementViewModelTest {
             awaitState { !it.isLoadingProfile }
             vm.fill(selectedSubject = subject.copy(birthDate = LocalDate(2007, 9, 1)))
             vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2026, 8, 15))) // 227 months
-            awaitState { it.measuredDateTime?.date == LocalDate(2026, 8, 15) }
+            awaitState { it.measuredDate == LocalDate(2026, 8, 15) }
             vm.onAction(MeasurementAction.StatureMethodChanged(StatureMethod.Recumbent))
             awaitState { it.statureMethod == StatureMethod.Recumbent && it.showsStatureMethod }
             vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2026, 10, 16))) // 229 months
-            awaitState { it.measuredDateTime?.date == LocalDate(2026, 10, 16) && !it.showsStatureMethod }
+            awaitState { it.measuredDate == LocalDate(2026, 10, 16) && !it.showsStatureMethod }
             vm.onAction(MeasurementAction.Submit)
             val draft = assertNotNull(awaitState { it.confirmation != null }.confirmation)
             vm.onAction(MeasurementAction.ConfirmMeasurement(draft.token))
@@ -619,47 +616,58 @@ class MeasurementViewModelTest {
     }
 
     @Test
-    fun `defaults to Argentina current minute and resets from fresh clock after save`() = runTest(dispatcher) {
+    fun `defaults to the Argentina day and today keeps the capture instant`() = runTest(dispatcher) {
         clock = Instant.parse("2026-10-17T00:30:45Z")
         val repo = FakeMeasurementRepository()
         val vm = viewModel(repo, approvedProfile())
         vm.state.test {
             awaitState { !it.isLoadingProfile }
-            assertEquals(LocalDateTime(2026, 10, 16, 21, 30), vm.state.value.measuredDateTime)
+            assertEquals(LocalDate(2026, 10, 16), vm.state.value.measuredDate)
+            clock = Instant.parse("2026-10-17T01:15:00Z")
+            vm.fill("70")
+            vm.onAction(MeasurementAction.Submit)
+            awaitState { it.successMessage != null }
+            assertEquals(Instant.parse("2026-10-17T01:15:00Z"), repo.persisted.single().measuredAt)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a day that has passed since opening is stored at noon and the form resets to today`() = runTest(dispatcher) {
+        clock = Instant.parse("2026-10-17T00:30:45Z")
+        val repo = FakeMeasurementRepository()
+        val vm = viewModel(repo, approvedProfile())
+        vm.state.test {
+            awaitState { !it.isLoadingProfile }
             clock = Instant.parse("2026-10-18T04:10:59Z")
             vm.fill("70")
             vm.onAction(MeasurementAction.Submit)
             awaitState { it.successMessage != null }
-            assertEquals(Instant.parse("2026-10-17T00:30:00Z"), repo.persisted.single().measuredAt)
-            assertEquals(LocalDateTime(2026, 10, 18, 1, 10), vm.state.value.measuredDateTime)
+            assertEquals(Instant.parse("2026-10-16T15:00:00Z"), repo.persisted.single().measuredAt)
+            assertEquals(LocalDate(2026, 10, 18), vm.state.value.measuredDate)
             assertNull(vm.state.value.measurementDateError)
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun `past date and time become exact UTC instant while preserving other component`() = runTest(dispatcher) {
+    fun `past date is stored at Argentina noon`() = runTest(dispatcher) {
         val repo = FakeMeasurementRepository()
         val vm = viewModel(repo, approvedProfile())
         vm.state.test {
             awaitState { !it.isLoadingProfile }
-            val originalTime = vm.state.value.measuredDateTime!!.time
             vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2024, 5, 2)))
-            awaitState { it.measuredDateTime?.date == LocalDate(2024, 5, 2) }
-            assertEquals(originalTime, vm.state.value.measuredDateTime!!.time)
-            vm.onAction(MeasurementAction.MeasurementTimeSelected(LocalTime(10, 45)))
-            awaitState { it.measuredDateTime?.time == LocalTime(10, 45) }
-            assertEquals(LocalDate(2024, 5, 2), vm.state.value.measuredDateTime!!.date)
+            awaitState { it.measuredDate == LocalDate(2024, 5, 2) }
             vm.fill("70")
             vm.onAction(MeasurementAction.Submit)
             awaitState { it.successMessage != null }
-            assertEquals(Instant.parse("2024-05-02T13:45:00Z"), repo.persisted.single().measuredAt)
+            assertEquals(Instant.parse("2024-05-02T15:00:00Z"), repo.persisted.single().measuredAt)
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun `future day including forged future year cannot save and later time today can`() = runTest(dispatcher) {
+    fun `future day including forged future year cannot save and today can`() = runTest(dispatcher) {
         clock = Instant.parse("2026-10-17T00:30:00Z")
         val repo = FakeMeasurementRepository()
         val vm = viewModel(repo, approvedProfile())
@@ -668,9 +676,8 @@ class MeasurementViewModelTest {
             vm.fill("70")
             for (future in listOf(LocalDate(2026, 10, 17), LocalDate(2027, 1, 1))) {
                 vm.onAction(MeasurementAction.MeasurementDateSelected(future))
-                awaitState { it.measuredDateTime?.date == future && it.measurementDateError != null }
+                awaitState { it.measuredDate == future && it.measurementDateError != null }
                 assertFalse(vm.state.value.canSubmit)
-                vm.onAction(MeasurementAction.MeasurementTimeSelected(LocalTime(23, 59)))
                 vm.onAction(MeasurementAction.Submit)
                 runCurrent()
                 assertNotNull(vm.state.value.measurementDateError)
@@ -685,7 +692,7 @@ class MeasurementViewModelTest {
             awaitState { it.measurementDateError == null && !it.showMeasurementDatePicker }
             vm.onAction(MeasurementAction.Submit)
             awaitState { it.successMessage != null }
-            assertEquals(Instant.parse("2026-10-17T02:59:00Z"), repo.persisted.single().measuredAt)
+            assertEquals(Instant.parse("2026-10-17T00:30:00Z"), repo.persisted.single().measuredAt)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -719,91 +726,59 @@ class MeasurementViewModelTest {
         vm.state.test {
             awaitState { !it.isLoadingProfile }
             vm.fill("70")
-            val selected = vm.state.value.measuredDateTime
-            for ((open, dismiss) in listOf(
-                MeasurementAction.MeasurementDatePickerOpen to MeasurementAction.MeasurementDatePickerDismiss,
-                MeasurementAction.MeasurementTimePickerOpen to MeasurementAction.MeasurementTimePickerDismiss,
-            )) {
-                vm.onAction(open)
-                awaitState { it.showMeasurementDatePicker || it.showMeasurementTimePicker }
-                assertFalse(vm.state.value.canSubmit)
-                vm.onAction(MeasurementAction.Submit)
-                runCurrent()
-                assertTrue(repo.enqueued.isEmpty())
-                vm.onAction(dismiss)
-                awaitState { !it.showMeasurementDatePicker && !it.showMeasurementTimePicker }
-                assertEquals(selected, vm.state.value.measuredDateTime)
-                vm.onAction(open)
-                awaitState { it.showMeasurementDatePicker || it.showMeasurementTimePicker }
-                vm.onAction(MeasurementAction.BackClick)
-                awaitState { !it.showMeasurementDatePicker && !it.showMeasurementTimePicker }
-                assertNull(vm.state.value.destination)
-                assertEquals(selected, vm.state.value.measuredDateTime)
-            }
+            val selected = vm.state.value.measuredDate
+            vm.onAction(MeasurementAction.MeasurementDatePickerOpen)
+            awaitState { it.showMeasurementDatePicker }
+            assertFalse(vm.state.value.canSubmit)
+            vm.onAction(MeasurementAction.Submit)
+            runCurrent()
+            assertTrue(repo.enqueued.isEmpty())
+            vm.onAction(MeasurementAction.MeasurementDatePickerDismiss)
+            awaitState { !it.showMeasurementDatePicker }
+            assertEquals(selected, vm.state.value.measuredDate)
+            vm.onAction(MeasurementAction.MeasurementDatePickerOpen)
+            awaitState { it.showMeasurementDatePicker }
+            vm.onAction(MeasurementAction.BackClick)
+            awaitState { !it.showMeasurementDatePicker }
+            assertNull(vm.state.value.destination)
+            assertEquals(selected, vm.state.value.measuredDate)
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun `failed enqueue retry keeps selected timestamp but date or time edit invalidates draft`() = runTest(dispatcher) {
-        for (edit in listOf<MeasurementAction>(
-            MeasurementAction.MeasurementDateSelected(LocalDate(2024, 5, 3)),
-            MeasurementAction.MeasurementTimeSelected(LocalTime(11, 30)),
-        )) {
-            val repo = FakeMeasurementRepository().apply { enqueueResult = Result.failure(IllegalStateException("disk")) }
-            val vm = viewModel(repo, approvedProfile())
-            vm.state.test {
-                awaitState { !it.isLoadingProfile }
-                vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2024, 5, 2)))
-                vm.onAction(MeasurementAction.MeasurementTimeSelected(LocalTime(10, 45)))
-                vm.fill()
-                vm.onAction(MeasurementAction.Submit)
-                val original = assertNotNull(awaitState { it.confirmation != null }.confirmation)
-                vm.onAction(MeasurementAction.ConfirmMeasurement(original.token))
-                awaitState { it.submitError != null }
-                clock = Instant.parse("2026-10-19T12:00:00Z")
-                vm.onAction(MeasurementAction.MeasurementDatePickerOpen)
-                awaitState { it.showMeasurementDatePicker }
-                vm.onAction(MeasurementAction.MeasurementDatePickerDismiss)
-                vm.onAction(MeasurementAction.Submit)
-                val retry = assertNotNull(awaitState { it.confirmation != null }.confirmation)
-                assertEquals(original, retry)
-                assertEquals(Instant.parse("2024-05-02T13:45:00Z"), retry.prepared.measurement.measuredAt)
-                vm.onAction(edit)
-                awaitState { it.confirmation == null }
-                vm.onAction(MeasurementAction.ConfirmMeasurement(original.token))
-                runCurrent()
-                assertEquals(1, repo.enqueued.size)
-                repo.enqueueResult = Result.success(Unit)
-                vm.onAction(MeasurementAction.Submit)
-                val changed = assertNotNull(awaitState { it.confirmation != null }.confirmation)
-                assertTrue(changed.token != original.token)
-                assertTrue(changed.prepared.measurement.measuredAt != original.prepared.measurement.measuredAt)
-                vm.onAction(MeasurementAction.ConfirmMeasurement(changed.token))
-                awaitState { it.successMessage != null }
-                assertEquals(changed.prepared.measurement.measuredAt, repo.persisted.single().measuredAt)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-    }
-
-    @Test
-    fun `historical nonexistent Argentina clock time is rejected and can be corrected`() = runTest(dispatcher) {
-        val repo = FakeMeasurementRepository()
+    fun `failed enqueue retry keeps the selected day but a date edit invalidates the draft`() = runTest(dispatcher) {
+        val repo = FakeMeasurementRepository().apply { enqueueResult = Result.failure(IllegalStateException("disk")) }
         val vm = viewModel(repo, approvedProfile())
         vm.state.test {
             awaitState { !it.isLoadingProfile }
-            vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2008, 10, 19)))
-            vm.onAction(MeasurementAction.MeasurementTimeSelected(LocalTime(0, 30)))
-            vm.fill("70")
+            vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2024, 5, 2)))
+            vm.fill()
             vm.onAction(MeasurementAction.Submit)
-            val rejected = awaitState { it.submitError != null }
-            assertEquals("La hora elegida no existe en esa fecha en Argentina. Elegí otra hora.", rejected.submitError)
-            assertTrue(repo.enqueued.isEmpty())
-            vm.onAction(MeasurementAction.MeasurementTimeSelected(LocalTime(1, 30)))
+            val original = assertNotNull(awaitState { it.confirmation != null }.confirmation)
+            vm.onAction(MeasurementAction.ConfirmMeasurement(original.token))
+            awaitState { it.submitError != null }
+            clock = Instant.parse("2026-10-19T12:00:00Z")
+            vm.onAction(MeasurementAction.MeasurementDatePickerOpen)
+            awaitState { it.showMeasurementDatePicker }
+            vm.onAction(MeasurementAction.MeasurementDatePickerDismiss)
             vm.onAction(MeasurementAction.Submit)
+            val retry = assertNotNull(awaitState { it.confirmation != null }.confirmation)
+            assertEquals(original, retry)
+            assertEquals(Instant.parse("2024-05-02T15:00:00Z"), retry.prepared.measurement.measuredAt)
+            vm.onAction(MeasurementAction.MeasurementDateSelected(LocalDate(2024, 5, 3)))
+            awaitState { it.confirmation == null }
+            vm.onAction(MeasurementAction.ConfirmMeasurement(original.token))
+            runCurrent()
+            assertEquals(1, repo.enqueued.size)
+            repo.enqueueResult = Result.success(Unit)
+            vm.onAction(MeasurementAction.Submit)
+            val changed = assertNotNull(awaitState { it.confirmation != null }.confirmation)
+            assertTrue(changed.token != original.token)
+            assertEquals(Instant.parse("2024-05-03T15:00:00Z"), changed.prepared.measurement.measuredAt)
+            vm.onAction(MeasurementAction.ConfirmMeasurement(changed.token))
             awaitState { it.successMessage != null }
-            assertEquals(Instant.parse("2008-10-19T03:30:00Z"), repo.persisted.single().measuredAt)
+            assertEquals(changed.prepared.measurement.measuredAt, repo.persisted.single().measuredAt)
             cancelAndIgnoreRemainingEvents()
         }
     }

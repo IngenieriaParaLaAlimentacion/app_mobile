@@ -8,7 +8,6 @@ import ar.com.ingenieriaalimentacion.domain.usecase.measurement.completedMonthsA
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentWithStatus
 import ar.com.ingenieriaalimentacion.domain.model.subject.SubjectSummary
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
 
 data class MeasurementState(
     val destination: MeasurementDestination? = null,
@@ -24,11 +23,11 @@ data class MeasurementState(
     val statureMethod: StatureMethod? = null,
     val statureMethodError: String? = null,
     val observation: TextFieldState = TextFieldState(),
-    val measuredDateTime: LocalDateTime? = null,
+    /** Argentina calendar day of the measurement; today saves the capture instant, a past day its noon. */
+    val measuredDate: LocalDate? = null,
     val measurementDateError: String? = null,
     val latestAllowedMeasurementDate: LocalDate? = null,
     val showMeasurementDatePicker: Boolean = false,
-    val showMeasurementTimePicker: Boolean = false,
     val isSubmitting: Boolean = false,
     val confirmation: MeasurementConfirmation? = null,
     val submitError: String? = null,
@@ -37,7 +36,7 @@ data class MeasurementState(
     private val ageMonths: Int?
         get() {
             val birthDate = subject?.birthDate ?: return null
-            return measuredDateTime?.date?.let { completedMonthsAt(birthDate, it) }
+            return measuredDate?.let { completedMonthsAt(birthDate, it) }
         }
 
     val requiresStatureMethod: Boolean
@@ -63,7 +62,7 @@ data class MeasurementState(
 
     val canSubmit: Boolean
         get() = subject != null && selectedEstablishment != null &&
-            measuredDateTime != null && measurementDateError == null &&
+            measuredDate != null && measurementDateError == null &&
             weight.value.isNotBlank() && height.value.isNotBlank() && !isSubmitting && confirmation == null &&
-            !showMeasurementDatePicker && !showMeasurementTimePicker
+            !showMeasurementDatePicker
 }

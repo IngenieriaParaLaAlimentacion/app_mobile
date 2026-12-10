@@ -6,7 +6,6 @@ import ar.com.ingenieriaalimentacion.domain.usecase.measurement.completedMonthsA
 import ar.com.ingenieriaalimentacion.presentation.feature.measurement.assessmentIndicatorLabel
 import ar.com.ingenieriaalimentacion.domain.usecase.measurement.PrepareMeasurementUseCase
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalTime
 import kotlinx.datetime.toLocalDateTime
 
 data class MeasurementConfirmation(
@@ -33,12 +32,9 @@ data class MeasurementConfirmation(
                 }
             else -> review
         }
-        return "$values\nFecha: ${formatMeasurementDate(dateTime.date)}\nHora: ${formatMeasurementTime(dateTime.time)} (Argentina)\n\n$instruction"
+        return "$values\nFecha: ${formatMeasurementDate(dateTime.date)}\n\n$instruction"
     }
 }
 
 internal fun formatMeasurementDate(value: LocalDate): String =
     "${value.dayOfMonth.toString().padStart(2, '0')}/${value.monthNumber.toString().padStart(2, '0')}/${value.year.toString().padStart(4, '0')}"
-
-internal fun formatMeasurementTime(value: LocalTime): String =
-    "${value.hour.toString().padStart(2, '0')}:${value.minute.toString().padStart(2, '0')}"

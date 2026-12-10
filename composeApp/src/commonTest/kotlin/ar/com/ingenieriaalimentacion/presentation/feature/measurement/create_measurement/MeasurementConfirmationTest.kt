@@ -24,7 +24,7 @@ class MeasurementConfirmationTest {
         assertContains(text, "Peso: 120,7500 kg")
         assertContains(text, "Talla: 160,25 cm")
         assertContains(text, "Fecha: 16/10/2026")
-        assertContains(text, "Hora: 21:30 (Argentina)")
+        assertFalse(text.contains("Hora"))
         assertContains(text, "Revisá los indicadores: IMC adulto.")
     }
 

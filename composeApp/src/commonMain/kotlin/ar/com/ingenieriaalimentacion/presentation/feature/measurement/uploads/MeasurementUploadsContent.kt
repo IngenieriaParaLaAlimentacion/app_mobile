@@ -240,11 +240,6 @@ private fun MeasurementUploadRow(
                         )
                     }
                 }
-                Text(
-                    text = upload.measuredAtLabel,
-                    style = AlTheme.typography.dataSmall,
-                    color = AlTheme.colors.textMuted,
-                )
             }
 
             for (assessment in upload.assessmentRows) {

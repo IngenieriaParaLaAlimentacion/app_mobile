@@ -4,7 +4,6 @@ import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
 import ar.com.ingenieriaalimentacion.domain.model.subject.Sex
 import ar.com.ingenieriaalimentacion.domain.model.subject.SubjectSummary
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,12 +11,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MeasurementStateTest {
-    private val measuredAt = LocalDateTime(2026, 12, 9, 10, 30)
+    private val measuredAt = LocalDate(2026, 12, 9)
 
     private fun stateFor(birthDate: LocalDate?, method: StatureMethod? = StatureMethod.Recumbent) = MeasurementState(
         subject = SubjectSummary("s", 1, "Ana", "García", Sex.Female, birthDate),
         statureMethod = method,
-        measuredDateTime = measuredAt,
+        measuredDate = measuredAt,
     )
 
     @Test
@@ -51,6 +50,6 @@ class MeasurementStateTest {
 
     @Test
     fun `posture is hidden until a subject is chosen`() {
-        assertFalse(MeasurementState(measuredDateTime = measuredAt).showsStatureMethod)
+        assertFalse(MeasurementState(measuredDate = measuredAt).showsStatureMethod)
     }
 }

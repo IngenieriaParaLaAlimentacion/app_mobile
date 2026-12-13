@@ -25,6 +25,8 @@ class FoodOutflowRepositoryImpl(private val api: FoodOutflowApi) : FoodOutflowRe
                 fail(FoodOutflowError.EstablishmentNotFound)
             FoodOutflowUploadOutcome.FoodNotFound -> fail(FoodOutflowError.FoodNotFound)
             FoodOutflowUploadOutcome.InvalidData -> fail(FoodOutflowError.InvalidData)
+            is FoodOutflowUploadOutcome.UnconvertibleQuantity ->
+                fail(FoodOutflowError.UnconvertibleQuantity(outcome.foodId, outcome.roundsToZero))
             FoodOutflowUploadOutcome.Unauthorized -> fail(FoodOutflowError.Unauthorized)
             is FoodOutflowUploadOutcome.Retryable ->
                 fail(FoodOutflowError.Network, outcome.cause)

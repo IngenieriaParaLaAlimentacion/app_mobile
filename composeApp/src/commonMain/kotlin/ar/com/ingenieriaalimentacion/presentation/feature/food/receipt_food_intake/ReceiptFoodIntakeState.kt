@@ -1,15 +1,18 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.receipt_food_intake
 
 import ar.com.ingenieriaalimentacion.core.validation.TextFieldState
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptSource
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentWithStatus
 import ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_intake.FoodSearchState
 
 enum class ReceiptStep { Choose, Preview, Processing, Review }
 
+/** [measure] is what [quantity] is typed in; null only while no [food] is resolved. */
 data class ReceiptReviewLine(
     val id: Int,
     val description: String?,
@@ -19,7 +22,11 @@ data class ReceiptReviewLine(
     val quantity: TextFieldState = TextFieldState(),
     val reviewed: Boolean = false,
     val resolutionError: String? = null,
-)
+    val measure: EntryMeasure? = null,
+) {
+    /** The measure [quantity] is typed in once [food] is resolved. */
+    fun measureFor(food: Food): EntryMeasure = measure ?: food.unit.baseMeasure
+}
 
 data class ReceiptFoodIntakeState(
     val destination: ReceiptFoodIntakeDestination? = null,

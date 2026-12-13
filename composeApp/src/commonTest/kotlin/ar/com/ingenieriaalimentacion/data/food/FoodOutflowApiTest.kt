@@ -114,6 +114,47 @@ class FoodOutflowApiTest {
     }
 
     @Test
+    fun `422 unconvertible-quantity maps to UnconvertibleQuantity with its reason`() = runTest {
+        listOf("rounds_to_zero" to true, "exceeds_max_quantity" to false).forEach { (reason, zero) ->
+            val outcome = api {
+                respond(
+                    """{"type":"/errors/unconvertible-quantity","food_id":"food-1","reason":"$reason"}""",
+                    HttpStatusCode.UnprocessableEntity,
+                    problemHeaders(),
+                )
+            }.create(request)
+            assertEquals(FoodOutflowUploadOutcome.UnconvertibleQuantity("food-1", zero), outcome)
+        }
+    }
+
+    @Test
+    fun `422 unconvertible without food_id or of another type maps to InvalidData`() = runTest {
+        listOf(
+            """{"type":"/errors/unconvertible-quantity","reason":"rounds_to_zero"}""",
+            """{"type":"/errors/validation","food_id":"food-1"}""",
+        ).forEach { problem ->
+            val outcome = api {
+                respond(problem, HttpStatusCode.UnprocessableEntity, problemHeaders())
+            }.create(request)
+            assertEquals(FoodOutflowUploadOutcome.InvalidData, outcome)
+        }
+    }
+
+    @Test
+    fun `measure is sent only when set`() = runTest {
+        val bodies = mutableListOf<String>()
+        val api = api { captured ->
+            bodies += (captured.body as TextContent).text
+            respond(successBody, HttpStatusCode.Created, jsonHeaders())
+        }
+        api.create(request.copy(items = listOf(FoodLineRequest("food-1", "2", measure = "taza"))))
+        api.create(request)
+
+        assertTrue(bodies[0].contains("\"measure\":\"taza\""), "body: ${bodies[0]}")
+        assertTrue(!bodies[1].contains("\"measure\""), "body: ${bodies[1]}")
+    }
+
+    @Test
     fun `401 maps to Unauthorized`() = runTest {
         assertEquals(
             FoodOutflowUploadOutcome.Unauthorized,

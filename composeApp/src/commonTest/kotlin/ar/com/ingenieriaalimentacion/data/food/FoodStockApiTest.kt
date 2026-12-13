@@ -144,6 +144,35 @@ class FoodStockApiTest {
     }
 
     @Test
+    fun `measures decode when present, including an unknown value and a numeric factor`() = runTest {
+        val withMeasures = onePage.replace(
+            "\"unit\": \"kilogramos\",",
+            """"unit": "kilogramos",
+              "measures": [
+                {"measure": "kilogramos", "base_per_measure": "1"},
+                {"measure": "unidades", "base_per_measure": 0.2},
+                {"measure": "puñado", "base_per_measure": "0.05"}
+              ],""",
+        )
+        val stockApi = api { ok(withMeasures) }
+
+        val loaded = assertIs<FoodStockPageOutcome.Loaded>(
+            stockApi.listStock("e-1", true, null, "name_asc", 1, 20),
+        )
+        val measures = requireNotNull(loaded.response.items.single().measures)
+        assertEquals(listOf("kilogramos", "unidades", "puñado"), measures.map { it.measure })
+        assertEquals("0.2", measures[1].basePerMeasure?.content)
+    }
+
+    @Test
+    fun `a row without measures decodes with measures null`() = runTest {
+        val loaded = assertIs<FoodStockPageOutcome.Loaded>(
+            api { ok(onePage) }.listStock("e-1", true, null, "name_asc", 1, 20),
+        )
+        assertNull(loaded.response.items.single().measures)
+    }
+
+    @Test
     fun `403 is establishment-access-denied, not a retry`() = runTest {
         val stockApi = api {
             problem(HttpStatusCode.Forbidden, "/errors/establishment-access-denied")

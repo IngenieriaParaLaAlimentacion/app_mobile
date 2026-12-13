@@ -1,5 +1,6 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.receipt_food_intake
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptPhoto
@@ -18,6 +19,7 @@ sealed interface ReceiptFoodIntakeAction {
     data class FoodPicked(val lineId: Int, val food: Food) : ReceiptFoodIntakeAction
     data class QuantityChanged(val lineId: Int, val value: String) : ReceiptFoodIntakeAction
     data class QuantityFocusChanged(val lineId: Int, val focused: Boolean) : ReceiptFoodIntakeAction
+    data class MeasureSelected(val lineId: Int, val measure: EntryMeasure) : ReceiptFoodIntakeAction
     data class LineConfirmed(val lineId: Int) : ReceiptFoodIntakeAction
     data class LineRemoved(val lineId: Int) : ReceiptFoodIntakeAction
     data object AddLine : ReceiptFoodIntakeAction

@@ -46,9 +46,12 @@ class FoodIntakeApiTest {
 
     // The authed client deliberately does NOT set expectSuccess, so a non-2xx must not throw and
     // the test exercises the real status branching instead of masking it.
-    private fun api(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): FoodIntakeApi {
+    private fun api(
+        json: Json = Json { ignoreUnknownKeys = true },
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ): FoodIntakeApi {
         val client = HttpClient(MockEngine(handler)) {
-            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+            install(ContentNegotiation) { json(json) }
             defaultRequest { url("https://api.example.com/") }
         }
         return FoodIntakeApi(client)
@@ -118,6 +121,83 @@ class FoodIntakeApiTest {
     fun `422 maps to InvalidData`() = runTest {
         val api = api { respondError(HttpStatusCode.UnprocessableEntity) }
         assertEquals(FoodIntakeUploadOutcome.InvalidData, api.create(request))
+    }
+
+    @Test
+    fun `422 unconvertible-quantity maps to UnconvertibleQuantity with its reason`() = runTest {
+        val roundsToZero = api {
+            respond(
+                """{"type":"/errors/unconvertible-quantity","food_id":"food-1","reason":"rounds_to_zero"}""",
+                HttpStatusCode.UnprocessableEntity,
+                problemHeaders(),
+            )
+        }
+        assertEquals(
+            FoodIntakeUploadOutcome.UnconvertibleQuantity("food-1", roundsToZero = true),
+            roundsToZero.create(request),
+        )
+
+        val otherReason = api {
+            respond(
+                """{"type":"/errors/unconvertible-quantity","food_id":"food-1","reason":"exceeds_max_quantity"}""",
+                HttpStatusCode.UnprocessableEntity,
+                problemHeaders(),
+            )
+        }
+        assertEquals(
+            FoodIntakeUploadOutcome.UnconvertibleQuantity("food-1", roundsToZero = false),
+            otherReason.create(request),
+        )
+    }
+
+    @Test
+    fun `422 unconvertible without food_id or of another type maps to InvalidData`() = runTest {
+        val noFood = api {
+            respond(
+                """{"type":"/errors/unconvertible-quantity","reason":"rounds_to_zero"}""",
+                HttpStatusCode.UnprocessableEntity,
+                problemHeaders(),
+            )
+        }
+        assertEquals(FoodIntakeUploadOutcome.InvalidData, noFood.create(request))
+
+        val otherType = api {
+            respond(
+                """{"type":"/errors/validation","food_id":"food-1"}""",
+                HttpStatusCode.UnprocessableEntity,
+                problemHeaders(),
+            )
+        }
+        assertEquals(FoodIntakeUploadOutcome.InvalidData, otherType.create(request))
+    }
+
+    @Test
+    fun `400 maps to InvalidData even with an unconvertible body`() = runTest {
+        val api = api {
+            respond(
+                """{"type":"/errors/unconvertible-quantity","food_id":"food-1"}""",
+                HttpStatusCode.BadRequest,
+                problemHeaders(),
+            )
+        }
+        assertEquals(FoodIntakeUploadOutcome.InvalidData, api.create(request))
+    }
+
+    // The production Json encodes defaults; the measure key must still be omitted when unset.
+    @Test
+    fun `measure is sent only when set, even with encodeDefaults`() = runTest {
+        val bodies = mutableListOf<String>()
+        val api = api(Json { ignoreUnknownKeys = true; encodeDefaults = true }) { req ->
+            bodies += (req.body as io.ktor.http.content.TextContent).text
+            respond(successBody, HttpStatusCode.Created, jsonHeaders())
+        }
+        api.create(
+            request.copy(items = listOf(FoodLineRequest(foodId = "food-1", quantity = "3", measure = "unidades"))),
+        )
+        api.create(request)
+
+        assertTrue(bodies[0].contains("\"measure\":\"unidades\""), "body: ${bodies[0]}")
+        assertFalse(bodies[1].contains("\"measure\""), "body: ${bodies[1]}")
     }
 
     @Test

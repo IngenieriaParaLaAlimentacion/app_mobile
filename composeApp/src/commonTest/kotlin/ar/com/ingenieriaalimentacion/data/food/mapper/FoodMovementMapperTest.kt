@@ -1,6 +1,8 @@
 package ar.com.ingenieriaalimentacion.data.food.mapper
 
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodMovementActivityItemResponse
+import ar.com.ingenieriaalimentacion.domain.model.food.EnteredQuantity
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMovementDirection
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
@@ -116,6 +118,22 @@ class FoodMovementMapperTest {
         val outflow = assertNotNull(item("""{ "type": "food_outflow", "occurred_at": "2026-04-01T00:00:00Z", "food_outflow": $enriched }""").toDomain())
         assertNull(outflow.originType)
         assertNull(outflow.isRecurring)
+    }
+
+    @Test
+    fun `entered maps when usable and an unknown measure drops only entered`() {
+        val potato = """{ "food": { "id": "f2", "name": "Papa" }, "unit": "kilogramos", "quantity": "0.600", "entered": { "quantity": "3", "measure": "unidades" } }"""
+        val unknown = """{ "food": { "id": "f3", "name": "Harina" }, "unit": "kilogramos", "quantity": "0.050", "entered": { "quantity": "1", "measure": "puñado" } }"""
+        val movement = assertNotNull(
+            item("""{ "type": "food_intake", "occurred_at": "2026-04-01T00:00:00Z", "food_intake": ${payload("$rice, $potato, $unknown")} }""")
+                .toDomain(),
+        )
+
+        assertNull(movement.lines[0].entered)
+        assertEquals(EnteredQuantity("3", EntryMeasure.Unidades), movement.lines[1].entered)
+        assertEquals("0.600", movement.lines[1].quantity)
+        assertEquals("Harina", movement.lines[2].foodName)
+        assertNull(movement.lines[2].entered)
     }
 
     @Test

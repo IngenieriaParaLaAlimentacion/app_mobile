@@ -1,5 +1,7 @@
 package ar.com.ingenieriaalimentacion.presentation.common
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EnteredQuantity
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,7 +44,37 @@ class QuantityFormatTest {
     @Test
     fun `the unit suffix comes from shortLabel`() {
         assertEquals("0,75 kg", formatQuantityWithUnit("0.750", FoodUnit.Kilogramos))
-        assertEquals("12 u", formatQuantityWithUnit("12.000", FoodUnit.Unidades))
+        assertEquals("12 unidades", formatQuantityWithUnit("12.000", FoodUnit.Unidades))
+        assertEquals("1 unidad", formatQuantityWithUnit("1.000", FoodUnit.Unidades))
         assertEquals("1,5 L", formatQuantityWithUnit("1.5", FoodUnit.Litros))
+    }
+
+    @Test
+    fun `a line typed in another measure shows the typed amount then the base amount`() {
+        assertEquals(
+            "3 unidades (0,6 kg)",
+            formatLineQuantity("0.600", FoodUnit.Kilogramos, EnteredQuantity("3", EntryMeasure.Unidades)),
+        )
+        assertEquals(
+            "2 tazas (0,5 kg)",
+            formatLineQuantity("0.500", FoodUnit.Kilogramos, EnteredQuantity("2", EntryMeasure.Taza)),
+        )
+        assertEquals(
+            "1 cucharada (0,015 kg)",
+            formatLineQuantity("0.015", FoodUnit.Kilogramos, EnteredQuantity("1", EntryMeasure.Cucharada)),
+        )
+        assertEquals(
+            "500 g (0,5 kg)",
+            formatLineQuantity("0.500", FoodUnit.Kilogramos, EnteredQuantity("500", EntryMeasure.Gramos)),
+        )
+    }
+
+    @Test
+    fun `a line without entered, or entered in the base measure, shows only the base amount`() {
+        assertEquals("0,6 kg", formatLineQuantity("0.600", FoodUnit.Kilogramos, null))
+        assertEquals(
+            "0,6 kg",
+            formatLineQuantity("0.600", FoodUnit.Kilogramos, EnteredQuantity("0.6", EntryMeasure.Kilogramos)),
+        )
     }
 }

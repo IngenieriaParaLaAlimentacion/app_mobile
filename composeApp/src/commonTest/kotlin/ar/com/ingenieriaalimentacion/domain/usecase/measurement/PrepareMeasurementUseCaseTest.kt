@@ -1,5 +1,6 @@
 package ar.com.ingenieriaalimentacion.domain.usecase.measurement
 
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementIndicator
 import ar.com.ingenieriaalimentacion.domain.model.subject.Sex
 import ar.com.ingenieriaalimentacion.domain.model.subject.SubjectSummary
 import kotlin.test.Test
@@ -31,6 +32,20 @@ class PrepareMeasurementUseCaseTest {
     }
 
     @Test
+    fun infantsAreReviewedOnLengthAndWeightForAgeNotBmi() {
+        // 10 months old on the Argentina day of capture; BMI ~24 is far above the BMI median, but the
+        // backend rates infants on length- and weight-for-age only, where 13 kg / 73.5 cm is normal.
+        val infant = adult.copy(birthDate = LocalDate(2025, 12, 1))
+        val normal = prepare(infant, "e", "Escuela", 13.0, 73.5)
+        assertFalse(normal.requiresConfirmation)
+        assertEquals(emptyList(), normal.reviewIndicators)
+        assertTrue(normal.demographicsKnown)
+        val low = prepare(infant, "e", "Escuela", 5.5, 73.5)
+        assertTrue(low.requiresConfirmation)
+        assertEquals(listOf(MeasurementIndicator.WeightForAge), low.reviewIndicators)
+    }
+
+    @Test
     fun ordinaryAdultMeasurementDoesNotNeedConfirmation() {
         assertFalse(prepare(adult, "establishment", "Escuela", 72.5, 175.0).requiresConfirmation)
     }
@@ -56,17 +71,19 @@ class PrepareMeasurementUseCaseTest {
     }
 
     @Test
-    fun evaluationUsesCapturedUtcDayRatherThanDeviceCalendar() {
-        val evaluator = MeasurementAlertEvaluator()
+    fun ageUsesTheArgentinaDayOfCaptureLikeTheBackend() {
+        // 2026-10-17T00:30Z is still 2026-10-16 in Argentina: 228 completed months, so she is rated
+        // on the pediatric indicators even though the UTC day would already make her an adult.
         val boundary = adult.copy(birthDate = LocalDate(2007, 9, 17))
         val previousDate = captured.toLocalDateTime(TimeZone.of("America/Argentina/Buenos_Aires")).date
         assertEquals(LocalDate(2026, 10, 16), previousDate)
-        assertEquals(228, evaluator.completedMonths(boundary.birthDate!!, previousDate))
-        assertEquals(229, evaluator.completedMonths(boundary.birthDate!!, LocalDate(2026, 10, 17)))
-        val result = prepare(boundary, "e", "Escuela", 96.0, 200.0)
-        assertEquals(evaluator.requiresConfirmation(24.0, boundary.sex, boundary.birthDate!!,
-            LocalDate(2026, 10, 17)), result.requiresConfirmation)
-        assertEquals(captured, result.measurement.measuredAt)
+        val pediatric = prepare(boundary, "e", "Escuela", 45.0, 140.0)
+        assertEquals(listOf(MeasurementIndicator.HeightForAge), pediatric.reviewIndicators)
+        assertEquals(captured, pediatric.measurement.measuredAt)
+        val nextDay = PrepareMeasurementUseCase(MeasurementAlertEvaluator()) { Instant.parse("2026-10-17T12:00:00Z") }
+        val adultResult = nextDay(boundary, "e", "Escuela", 45.0, 140.0)
+        assertFalse(adultResult.requiresConfirmation)
+        assertEquals(emptyList(), adultResult.reviewIndicators)
     }
 
     @Test
@@ -108,19 +125,15 @@ class PrepareMeasurementUseCaseTest {
     }
 
     @Test
-    fun explicitSelectedInstantControlsAgeRatherThanCurrentClockOrArgentinaDay() {
-        val current = Instant.parse("2026-10-18T12:00:00Z")
-        val evaluator = MeasurementAlertEvaluator()
-        val useCase = PrepareMeasurementUseCase(evaluator) { current }
+    fun explicitSelectedInstantControlsAgeRatherThanCurrentClock() {
+        val useCase = PrepareMeasurementUseCase(MeasurementAlertEvaluator()) { Instant.parse("2026-10-18T12:00:00Z") }
         val boundary = adult.copy(birthDate = LocalDate(2007, 9, 17))
-        val childDate = Instant.parse("2026-10-16T23:00:00Z")
-        val child = useCase(boundary, "e", "Escuela", 104.0, 200.0, measuredAt = childDate)
-        assertEquals(evaluator.requiresConfirmation(26.0, boundary.sex, boundary.birthDate!!, LocalDate(2026, 10, 16)), child.requiresConfirmation)
-        assertFalse(child.requiresConfirmation)
-        assertTrue(useCase(boundary, "e", "Escuela", 104.0, 200.0).requiresConfirmation)
-        val utcNextDay = useCase(boundary, "e", "Escuela", 104.0, 200.0,
-            measuredAt = Instant.parse("2026-10-17T01:30:00Z"))
-        assertTrue(utcNextDay.requiresConfirmation)
+        val stunted = listOf(MeasurementIndicator.HeightForAge)
+        fun review(measuredAt: Instant?) = useCase(boundary, "e", "Escuela", 45.0, 140.0, measuredAt = measuredAt).reviewIndicators
+        assertEquals(stunted, review(Instant.parse("2026-10-16T23:00:00Z")))
+        assertEquals(stunted, review(Instant.parse("2026-10-17T02:59:00Z"))) // still the 16th in Argentina
+        assertEquals(emptyList(), review(Instant.parse("2026-10-17T03:00:00Z")))
+        assertEquals(emptyList(), review(null))
     }
 
     @Test

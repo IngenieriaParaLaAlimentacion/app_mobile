@@ -1,6 +1,10 @@
 package ar.com.ingenieriaalimentacion.data.measurement
 
 import ar.com.ingenieriaalimentacion.fake.activeSessionLifecycle
+import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentStatus
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementIndicator
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementAssessment
 import ar.com.ingenieriaalimentacion.data.activity.ActivityApi
 import ar.com.ingenieriaalimentacion.data.activity.local.ActivityItemType
 import ar.com.ingenieriaalimentacion.data.activity.local.CachedActivityRow
@@ -26,6 +30,8 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
@@ -49,7 +55,7 @@ class MeasurementHistoryRepositoryImplTest {
         { "items": [$items], "total": 1, "page": $page, "page_size": 20, "total_pages": $totalPages }
     """.trimIndent()
 
-    private fun remoteMeasurementItem(id: String): String = """
+    private fun remoteMeasurementItem(id: String, bmi: Double = 24.2): String = """
         {
             "type": "measurement",
             "occurred_at": "2026-06-01T12:00:00Z",
@@ -58,7 +64,7 @@ class MeasurementHistoryRepositoryImplTest {
                 "measured_at": "2026-06-01T12:00:00Z",
                 "weight_kg": 70.0,
                 "height_cm": 170.0,
-                "bmi": 24.2,
+                "bmi": $bmi,
                 "subject": {
                     "id": "subj-1", "dni": 111, "sex": "male", "name": "Remote", "last_name": "Server",
                     "birth_date": "1990-01-01"
@@ -131,12 +137,90 @@ class MeasurementHistoryRepositoryImplTest {
         }
         val cache = FakeActivityLocalStore()
         val activityApi = api { respondPage(this, page(remoteMeasurementItem("shared-id"))) }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
 
         val items = repo.loadPage(page = 1, pageSize = 20).getOrThrow().items
 
         assertEquals(1, items.count { it.id == "shared-id" })
         assertEquals("Local", items.single { it.id == "shared-id" }.subjectName)
+    }
+
+    @Test
+    fun `later observed feed replaces synced queue result without losing local identity`() = runTest {
+        val queue = FakeMeasurementLocalStore().apply {
+            insert(queuedUpload("shared-id", state = SyncState.Synced, updatedAt = 10L).copy(bmi = 19.1))
+        }
+        val cache = FakeActivityLocalStore()
+        val activityApi = api { respondPage(this, page(remoteMeasurementItem("shared-id"))) }
+        var observedAt = 10L
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { observedAt })
+        val sameTime = repo.loadPage(page = 1, pageSize = 20).getOrThrow().items.single()
+        assertEquals(19.1, sameTime.bmi)
+
+        observedAt = 11L
+        val corrected = repo.loadPage(page = 1, pageSize = 20).getOrThrow().items.single()
+        assertEquals(24.2, corrected.bmi)
+        assertTrue(corrected.isLocal)
+        assertEquals(10L, corrected.updatedAt)
+        assertEquals(corrected, repo.observeLocalMerged().first().single())
+    }
+
+    @Test
+    fun `a slow load neither blocks a later one nor overwrites its newer cached results`() = runTest {
+        val slowStarted = CompletableDeferred<Unit>()
+        val releaseSlow = CompletableDeferred<Unit>()
+        var calls = 0
+        val activityApi = api {
+            if (++calls == 1) {
+                slowStarted.complete(Unit)
+                releaseSlow.await()
+                respondPage(this, page(remoteMeasurementItem("shared-id", bmi = 19.0)))
+            } else {
+                respondPage(this, page(remoteMeasurementItem("shared-id", bmi = 24.2)))
+            }
+        }
+        var clock = 0L
+        val repo = MeasurementHistoryRepositoryImpl(
+            activityApi, FakeActivityLocalStore(), FakeMeasurementLocalStore(), testJson, activeSessionLifecycle(),
+            now = { ++clock },
+        )
+
+        val slow = async { repo.loadPage(page = 1, pageSize = 20) }
+        slowStarted.await()
+        // Holding a lock across the request would suspend this call until the slow one finished.
+        assertEquals(24.2, repo.loadPage(page = 1, pageSize = 20).getOrThrow().items.single().bmi)
+        releaseSlow.complete(Unit)
+
+        assertEquals(19.0, slow.await().getOrThrow().items.single().bmi)
+        assertEquals(24.2, repo.observeLocalMerged().first().single().bmi)
+    }
+
+    @Test
+    fun `later feed without assessment fields keeps the results stored from the upload`() = runTest {
+        val stored = listOf(
+            MeasurementAssessment(
+                indicator = MeasurementIndicator.WeightForAge,
+                status = AssessmentStatus.Evaluated,
+                classification = "normal",
+                zScore = 0.4,
+                referenceVersion = "who-2006-2007",
+                alert = null,
+            ),
+        )
+        val queue = FakeMeasurementLocalStore().apply {
+            insert(
+                queuedUpload("shared-id", state = SyncState.Synced, updatedAt = 10L)
+                    .copy(statureMethod = StatureMethod.Recumbent, assessments = stored),
+            )
+        }
+        val activityApi = api { respondPage(this, page(remoteMeasurementItem("shared-id"))) }
+        val repo = MeasurementHistoryRepositoryImpl(
+            activityApi, FakeActivityLocalStore(), queue, testJson, activeSessionLifecycle(), now = { 11L },
+        )
+        val merged = repo.loadPage(page = 1, pageSize = 20).getOrThrow().items.single()
+        assertEquals(24.2, merged.bmi)
+        assertEquals(stored, merged.assessments)
+        assertEquals(StatureMethod.Recumbent, merged.statureMethod)
     }
 
     @Test
@@ -146,7 +230,7 @@ class MeasurementHistoryRepositoryImplTest {
         }
         val cache = FakeActivityLocalStore()
         val activityApi = api { respondPage(this, page("")) }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
 
         val items = repo.loadPage(page = 1, pageSize = 20).getOrThrow().items
 
@@ -162,7 +246,7 @@ class MeasurementHistoryRepositoryImplTest {
         val activityApi = api {
             respondPage(this, page(remoteMeasurementItem("remote-2"), page = 2, totalPages = 2))
         }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
 
         val items = repo.loadPage(page = 2, pageSize = 20).getOrThrow().items
 
@@ -178,7 +262,7 @@ class MeasurementHistoryRepositoryImplTest {
             seed(ActivityItemType.MEASUREMENT, listOf(cachedRow("cached-1")))
         }
         val activityApi = api { respond("boom", HttpStatusCode.InternalServerError) }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
 
         val result = repo.loadPage(page = 1, pageSize = 20)
 
@@ -196,7 +280,7 @@ class MeasurementHistoryRepositoryImplTest {
             )
         }
         val activityApi = api { respond("boom", HttpStatusCode.InternalServerError) }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
 
         // pageSize=1 so page 2 (offset 1) lands on the older cached row only.
         val result = repo.loadPage(page = 2, pageSize = 1)
@@ -209,7 +293,7 @@ class MeasurementHistoryRepositoryImplTest {
         val queue = FakeMeasurementLocalStore()
         val cache = FakeActivityLocalStore()
         val activityApi = api { respond("boom", HttpStatusCode.InternalServerError) }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
 
         val result = repo.loadPage(page = 1, pageSize = 20)
 
@@ -227,7 +311,7 @@ class MeasurementHistoryRepositoryImplTest {
         }
         val cache = FakeActivityLocalStore()
         val activityApi = api { respondPage(this, page(remoteMeasurementItem("past"))) }
-        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle())
+        val repo = MeasurementHistoryRepositoryImpl(activityApi, cache, queue, testJson, activeSessionLifecycle(), now = { 0L })
         repo.loadPage(page = 1, pageSize = 20).getOrThrow()
         val entries = repo.observeLocalMerged().first()
         assertEquals(listOf("recent", "past"), entries.map { it.id })

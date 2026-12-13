@@ -138,7 +138,7 @@ class DefaultActivityLocalStoreTest {
     }
 
     @Test
-    fun `v12 migration removes cached food intakes and outflows only`() = runTest {
+    fun `v13 migration removes cached food intakes and outflows only`() = runTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         AppDatabase.Schema.create(driver)
         val local = DefaultActivityLocalStore(AppDatabase(driver).cachedActivityItemQueries,
@@ -149,7 +149,7 @@ class DefaultActivityLocalStoreTest {
         local.upsertPage(ActivityItemType.SUBJECT, listOf(row("subject-1", 3L)))
         local.upsertPage(ActivityItemType.MEASUREMENT, listOf(row("measurement-1", 4L)))
 
-        AppDatabase.Schema.migrate(driver, 12L, 13L)
+        AppDatabase.Schema.migrate(driver, 13L, 14L)
 
         assertTrue(local.observe(ActivityItemType.FOOD_INTAKE).first().isEmpty())
         assertTrue(local.observe(ActivityItemType.FOOD_OUTFLOW).first().isEmpty())

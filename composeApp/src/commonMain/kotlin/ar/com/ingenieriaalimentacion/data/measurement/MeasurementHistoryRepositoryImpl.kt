@@ -11,19 +11,20 @@ import ar.com.ingenieriaalimentacion.data.measurement.local.MeasurementLocalStor
 import ar.com.ingenieriaalimentacion.data.measurement.mapper.toHistoryEntry
 import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementHistoryEntry
 import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementHistoryPage
+import ar.com.ingenieriaalimentacion.domain.model.subject.SyncState
 import ar.com.ingenieriaalimentacion.domain.repository.MeasurementHistoryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.time.Instant
 
 /**
- * Union-reads the local measurement queue with `/me/activity` history. Mirrors
- * [ar.com.ingenieriaalimentacion.data.subject.SubjectHistoryRepositoryImpl] exactly, on the
- * measurement queue/type instead.
+ * Merges the upload queue with authoritative measurement results from the owner's activity feed.
  */
 class MeasurementHistoryRepositoryImpl(
     private val api: ActivityApi,
@@ -31,7 +32,12 @@ class MeasurementHistoryRepositoryImpl(
     private val queue: MeasurementLocalStore,
     private val json: Json,
     private val lifecycle: SessionLifecycle,
+    private val now: () -> Long,
 ) : MeasurementHistoryRepository {
+    // Guards only the cache write, never the request: a slow page must not block other loads.
+    private val cacheLock = Mutex()
+    private var issuedLoads = 0L
+    private val writtenLoadByPage = mutableMapOf<Int, Long>()
 
     override fun observeLocalMerged(): Flow<List<MeasurementHistoryEntry>> = lifecycle.observe {
         combine(queue.observeAll(), cache.observe(ActivityItemType.MEASUREMENT)) { queued, cached ->
@@ -40,13 +46,22 @@ class MeasurementHistoryRepositoryImpl(
     }
 
     override suspend fun loadPage(page: Int, pageSize: Int): Result<MeasurementHistoryPage> = lifecycle.scoped {
+        val (load, observedAt) = cacheLock.withLock { ++issuedLoads to now() }
         val remote = runCatching { api.list(page = page, pageSize = pageSize, type = "measurement") }
-        return@scoped remote.fold(
+        remote.fold(
             onSuccess = { response ->
                 val items = response.items.mapNotNull {
                     (it.toParsedEntry() as? ParsedActivityItem.MeasurementEntry)?.entry
+                        ?.copy(serverObservedAtMillis = observedAt)
                 }
-                cache.upsertPage(ActivityItemType.MEASUREMENT, items.map { it.toCachedRow() })
+                cacheLock.withLock {
+                    // A response that started before one already cached for this page is older:
+                    // writing it would roll the cached results back.
+                    if (load > (writtenLoadByPage[page] ?: 0L)) {
+                        writtenLoadByPage[page] = load
+                        cache.upsertPage(ActivityItemType.MEASUREMENT, items.map { it.toCachedRow() })
+                    }
+                }
                 if (page != 1) {
                     Result.success(MeasurementHistoryPage(items, response.page, response.totalPages))
                 } else {
@@ -69,19 +84,35 @@ class MeasurementHistoryRepositoryImpl(
     }
 
     /**
-     * Local wins on id collision (ADR-009): queue rows first, remote/cache fills the rest.
-     *
-     * Ordered by `measured_at` — the clinical event time, and the very field the backend feeds into
-     * the activity feed's `occurred_at`. Not `updatedAt`: that is a local queue-bookkeeping stamp,
-     * so a days-old measurement retried today would jump to the top of the list while the History
-     * screen's day header still dated it to when it was taken.
+     * Active uploads keep their queue state. After sync, a feed request that started later carries
+     * the authoritative clinical values. Keep the queue timestamps for local sync bookkeeping.
      */
     private fun merge(
         local: List<MeasurementHistoryEntry>,
         remote: List<MeasurementHistoryEntry>,
     ): List<MeasurementHistoryEntry> {
         val localIds = local.mapTo(mutableSetOf()) { it.id }
-        return (local + remote.filterNot { it.id in localIds }).sortedByDescending { it.measuredAtMillis() }
+        val remoteById = remote.associateBy { it.id }
+        val merged = local.map { queued ->
+            val server = remoteById[queued.id]
+            val observedAt = server?.serverObservedAtMillis
+            if (server != null && observedAt != null && queued.syncState == SyncState.Synced &&
+                observedAt > queued.updatedAt
+            ) {
+                // The feed may omit the assessment fields (older backend, assessments hidden).
+                // Missing is not "no results": keep what the upload response stored.
+                server.copy(
+                    isLocal = true,
+                    createdAt = queued.createdAt,
+                    updatedAt = queued.updatedAt,
+                    statureMethod = server.statureMethod ?: queued.statureMethod,
+                    assessments = server.assessments ?: queued.assessments,
+                )
+            } else {
+                queued
+            }
+        }
+        return (merged + remote.filterNot { it.id in localIds }).sortedByDescending { it.measuredAtMillis() }
     }
 
     /** 0 for an unparseable timestamp, which sorts the row last — where "Sin fecha" renders. */

@@ -7,6 +7,7 @@ import ar.com.ingenieriaalimentacion.data.subject.sync.SyncCoordinator
 import ar.com.ingenieriaalimentacion.domain.model.profile.EstablishmentStatus
 import ar.com.ingenieriaalimentacion.domain.usecase.food.GetFoodMovementHistoryPageUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.food.ObserveFoodMovementsUseCase
+import ar.com.ingenieriaalimentacion.domain.usecase.measurement.GetMeasurementHistoryPageUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.measurement.ObserveMeasurementsUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.GetCurrentEstablishmentUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.GetMyEstablishmentsUseCase
@@ -14,10 +15,12 @@ import ar.com.ingenieriaalimentacion.domain.usecase.profile.GetMyProfileUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.SetCurrentEstablishmentUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.subject.ObserveSubjectUploadsUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.survey.ObserveSurveyResponseUploadsUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -32,6 +35,7 @@ class HomeViewModel(
     observeSurveyResponseUploads: ObserveSurveyResponseUploadsUseCase,
     observeFoodMovements: ObserveFoodMovementsUseCase,
     private val getFoodMovementHistory: GetFoodMovementHistoryPageUseCase,
+    getMeasurementHistory: GetMeasurementHistoryPageUseCase,
     private val getMyProfile: GetMyProfileUseCase,
     private val getMyEstablishments: GetMyEstablishmentsUseCase,
     private val getCurrentEstablishment: GetCurrentEstablishmentUseCase,
@@ -83,6 +87,11 @@ class HomeViewModel(
                         role = it.role,
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            connectivity.isOnline.distinctUntilChanged().collect { online ->
+                if (online) refreshQuietly { getMeasurementHistory(page = 1, pageSize = 20) }
             }
         }
         loadEstablishments()
@@ -144,7 +153,21 @@ class HomeViewModel(
     }
 
     fun refreshFoodMovements() {
-        viewModelScope.launch { getFoodMovementHistory(page = 1, pageSize = 20) }
+        viewModelScope.launch { refreshQuietly { getFoodMovementHistory(page = 1, pageSize = 20) } }
+    }
+
+    /**
+     * Background cache refreshes are best-effort: the screen already renders the observed cache, so a
+     * failure (e.g. a local database error) must not crash the app or stop later reconnect refreshes.
+     */
+    private suspend fun refreshQuietly(refresh: suspend () -> Result<*>) {
+        try {
+            refresh()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            println("Home refresh failed: ${failure::class.simpleName}")
+        }
     }
 
     fun clearDestination() {

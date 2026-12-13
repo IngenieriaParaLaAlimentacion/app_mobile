@@ -5,8 +5,13 @@ import ar.com.ingenieriaalimentacion.domain.model.food.FoodMovement
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMovementDirection
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodMovementLine
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentAlert
+import ar.com.ingenieriaalimentacion.domain.model.measurement.AssessmentStatus
 import ar.com.ingenieriaalimentacion.domain.model.measurement.ClinicalAlert
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementAssessment
+import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementIndicator
 import ar.com.ingenieriaalimentacion.domain.model.measurement.MeasurementHistoryEntry
+import ar.com.ingenieriaalimentacion.domain.model.measurement.StatureMethod
 import ar.com.ingenieriaalimentacion.domain.model.subject.Sex
 import ar.com.ingenieriaalimentacion.domain.model.subject.SubjectHistoryEntry
 import ar.com.ingenieriaalimentacion.domain.model.subject.SyncState
@@ -92,6 +97,37 @@ class HomeStateMapperTest {
         syncState = syncState,
         isLocal = true,
     )
+
+    @Test
+    fun `one indicator alert flags the measurement even if the other indicator is normal`() {
+        val measurement = measurement(syncState = SyncState.Synced, bmi = 22.0).copy(
+            assessments = listOf(
+                MeasurementAssessment(MeasurementIndicator.LengthForAge, AssessmentStatus.Evaluated,
+                    "normal", 0.0, "who-2006-2007", null),
+                MeasurementAssessment(MeasurementIndicator.WeightForAge, AssessmentStatus.Evaluated,
+                    "low_weight_for_age", -2.5, "who-2006-2007", AssessmentAlert("critical", "detail")),
+                MeasurementAssessment(MeasurementIndicator.BmiForAge, AssessmentStatus.NotApplicable,
+                    null, null, null, null),
+            ),
+        )
+
+        val item = deriveState(emptyList(), listOf(measurement), online = true, now = now).recent.single()
+        assertEquals("Con alerta", item.badgeText)
+        assertEquals("Con alerta: Peso para la edad", item.badgeDescription)
+        assertEquals(AlBadgeTone.Danger, item.badgeTone)
+        assertNull(item.value)
+        assertTrue(item.subtitle.orEmpty().startsWith("Longitud: "))
+    }
+
+    @Test
+    fun `pending infant measurement already says Longitud before any result`() {
+        val infant = measurement().copy(statureMethod = StatureMethod.Recumbent)
+        val adult = measurement(localId = "m2")
+        val rows = deriveState(emptyList(), listOf(infant, adult), online = true, now = now).recent
+            .associateBy { it.id }
+        assertTrue(rows.getValue("m1").subtitle.orEmpty().startsWith("Longitud: "))
+        assertTrue(rows.getValue("m2").subtitle.orEmpty().startsWith("Talla: "))
+    }
 
     @Test
     fun `all synced online yields AllSynced with a formatted last-synced label`() {

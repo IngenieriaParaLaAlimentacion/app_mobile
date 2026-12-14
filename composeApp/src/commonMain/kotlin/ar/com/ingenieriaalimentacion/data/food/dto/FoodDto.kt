@@ -13,8 +13,8 @@ data class IdentifierRefDto(val id: String, val name: String)
 
 /**
  * One row of `GET /api/v1/food-catalog/foods`. [baseUnit] is the server's enum value
- * (`"unidades" | "kilogramos" | "litros"`) and is the sole source of a food's unit — the app never
- * lets the user pick one.
+ * (`"unidades" | "kilogramos" | "litros"`): the unit the food's stock is kept in. [measures] lists
+ * the entry measures a line may be typed in; null when the backend does not advertise them.
  */
 @Serializable
 data class FoodListItemDto(
@@ -23,8 +23,10 @@ data class FoodListItemDto(
     val name: String,
     @SerialName("base_unit") val baseUnit: String,
     val category: IdentifierRefDto,
+    val measures: List<FoodMeasureDto>? = null,
 )
 
+/** `GET /api/v1/food-catalog/foods/{id}`; [measures] as in [FoodListItemDto]. */
 @Serializable
 data class FoodDetailDto(
     val id: String,
@@ -32,6 +34,7 @@ data class FoodDetailDto(
     val name: String,
     @SerialName("base_unit") val baseUnit: String,
     val category: IdentifierRefDto,
+    val measures: List<FoodMeasureDto>? = null,
 )
 
 @Serializable

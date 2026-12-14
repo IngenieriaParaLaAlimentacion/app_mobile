@@ -20,6 +20,8 @@ class FoodIntakeRepositoryImpl(private val api: FoodIntakeApi) : FoodIntakeRepos
             FoodIntakeUploadOutcome.EstablishmentNotFound -> fail(FoodIntakeError.EstablishmentNotFound)
             FoodIntakeUploadOutcome.FoodNotFound -> fail(FoodIntakeError.FoodNotFound)
             FoodIntakeUploadOutcome.InvalidData -> fail(FoodIntakeError.InvalidData)
+            is FoodIntakeUploadOutcome.UnconvertibleQuantity ->
+                fail(FoodIntakeError.UnconvertibleQuantity(outcome.foodId, outcome.roundsToZero))
             FoodIntakeUploadOutcome.Unauthorized -> fail(FoodIntakeError.Unauthorized)
             is FoodIntakeUploadOutcome.Retryable -> fail(FoodIntakeError.Network, outcome.cause)
         }

@@ -1,6 +1,8 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_outflow
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodCategory
+import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowError
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowFailure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodOutflowCategory
@@ -371,6 +373,107 @@ class CreateFoodOutflowViewModelTest {
         assertTrue(f.viewModel.state.value.submitError!!.contains("Disponible: 2"))
         assertTrue(f.stock.requests.size >= 2)
         assertNull(f.viewModel.state.value.destination)
+    }
+
+    private fun papa(available: String) = stock("food-papa", FoodUnit.Kilogramos, available).copy(
+        measures = listOf(
+            FoodMeasure(EntryMeasure.Kilogramos, "1"),
+            FoodMeasure(EntryMeasure.Unidades, "0.2"),
+        ),
+    )
+
+    /** Picks [item], types [quantity] in unidades and submits. */
+    private fun submitUnidades(f: Fixture, item: FoodStockItem, quantity: String) {
+        f.viewModel.onAction(CreateFoodOutflowAction.OutflowCategorySelected(FoodOutflowCategory.Other))
+        f.viewModel.onAction(CreateFoodOutflowAction.FoodPicked(item))
+        f.viewModel.onAction(CreateFoodOutflowAction.LineMeasureSelected(item.foodId, EntryMeasure.Unidades))
+        f.viewModel.onAction(CreateFoodOutflowAction.LineQuantityChanged(item.foodId, quantity))
+        f.viewModel.onAction(CreateFoodOutflowAction.Submit)
+    }
+
+    @Test
+    fun `a line in another measure is checked against stock after converting it`() = runTest(dispatcher) {
+        val short = papa("0.500")
+        val f = fixture(stockPages = listOf(Result.success(page(short))))
+        advanceUntilIdle()
+        submitUnidades(f, short, "3")
+        advanceUntilIdle()
+
+        assertTrue(f.outflows.created.isEmpty())
+        assertEquals("Disponible: 0,5 kg.", f.viewModel.state.value.lines.single().quantity.displayError)
+
+        val enough = papa("0.600")
+        val ok = fixture(stockPages = listOf(Result.success(page(enough))))
+        advanceUntilIdle()
+        submitUnidades(ok, enough, "3")
+        advanceUntilIdle()
+
+        val item = ok.outflows.created.single().items.single()
+        assertEquals("3", item.quantity)
+        assertEquals(EntryMeasure.Unidades, item.measure)
+    }
+
+    @Test
+    fun `after a 409 the converted check uses the new availability`() = runTest(dispatcher) {
+        val item = papa("1.000")
+        val f = fixture(stockPages = listOf(Result.success(page(item))))
+        f.outflows.result = Result.failure(
+            FoodOutflowFailure(FoodOutflowError.InsufficientStock(item.foodId, "0.6", "0.500"), null),
+        )
+        advanceUntilIdle()
+        submitUnidades(f, item, "3")
+        advanceUntilIdle()
+        assertEquals(1, f.outflows.created.size)
+
+        f.viewModel.onAction(CreateFoodOutflowAction.Submit)
+        advanceUntilIdle()
+
+        assertEquals(1, f.outflows.created.size)
+        assertEquals("Disponible: 0,5 kg.", f.viewModel.state.value.lines.single().quantity.displayError)
+    }
+
+    @Test
+    fun `a 422 unconvertible marks the line and drops the pending payload`() = runTest(dispatcher) {
+        val item = papa("10.000")
+        val f = fixture(stockPages = listOf(Result.success(page(item))))
+        f.outflows.result = Result.failure(
+            FoodOutflowFailure(FoodOutflowError.UnconvertibleQuantity(item.foodId, roundsToZero = false), null),
+        )
+        advanceUntilIdle()
+        submitUnidades(f, item, "3")
+        advanceUntilIdle()
+
+        val state = f.viewModel.state.value
+        assertFalse(state.isRetryPending)
+        assertEquals(
+            "No se puede registrar esta cantidad en esa medida. Elegí otra medida.",
+            state.lines.single().quantity.displayError,
+        )
+
+        f.outflows.result = Result.success(Unit)
+        f.viewModel.onAction(CreateFoodOutflowAction.LineQuantityChanged(item.foodId, "4"))
+        f.viewModel.onAction(CreateFoodOutflowAction.Submit)
+        advanceUntilIdle()
+
+        assertEquals("4", f.outflows.created.last().items.single().quantity)
+    }
+
+    @Test
+    fun `an uncertain failure re-sends the pending payload even after a measure change`() = runTest(dispatcher) {
+        val item = papa("10.000")
+        val f = fixture(stockPages = listOf(Result.success(page(item))))
+        f.outflows.result = Result.failure(FoodOutflowFailure(FoodOutflowError.Network, null))
+        advanceUntilIdle()
+        submitUnidades(f, item, "3")
+        advanceUntilIdle()
+
+        f.viewModel.onAction(CreateFoodOutflowAction.LineMeasureSelected(item.foodId, EntryMeasure.Kilogramos))
+        f.viewModel.onAction(CreateFoodOutflowAction.Submit)
+        advanceUntilIdle()
+
+        assertEquals(2, f.outflows.created.size)
+        assertEquals(f.outflows.created[0], f.outflows.created[1])
+        assertEquals(EntryMeasure.Unidades, f.outflows.created[1].items.single().measure)
     }
 
     private fun dateDigits(daysFromToday: Int): String {

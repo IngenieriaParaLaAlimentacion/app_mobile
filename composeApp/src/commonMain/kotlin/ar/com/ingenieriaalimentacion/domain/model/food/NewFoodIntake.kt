@@ -5,7 +5,7 @@ package ar.com.ingenieriaalimentacion.domain.model.food
  * ViewModel across retries so a retried submit cannot inflate stock: the server answers a replay of
  * the same id with 200 and leaves the balance untouched.
  *
- * [NewFoodIntakeLine.quantity] stays a normalized `String` (dot separator, at most 3 decimals) all
+ * [NewFoodIntakeLine.quantity] stays a normalized `String` in the line's measure (dot separator, at most 3 decimals) all
  * the way to the wire, so no float rounding reaches a balance the server accumulates.
  */
 data class NewFoodIntake(
@@ -18,7 +18,12 @@ data class NewFoodIntake(
     val items: List<NewFoodIntakeLine>,
 )
 
+/**
+ * [quantity] is in [measure] when it is set, else in the food's base unit. [measure] is null
+ * whenever the line was typed in the base unit or the backend did not advertise measures.
+ */
 data class NewFoodIntakeLine(
     val foodId: String,
     val quantity: String,
+    val measure: EntryMeasure? = null,
 )

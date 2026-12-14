@@ -1,5 +1,6 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.home
 
+import ar.com.ingenieriaalimentacion.fake.inactiveSessionLifecycle
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import ar.com.ingenieriaalimentacion.data.subject.sync.SyncCoordinator
@@ -17,6 +18,7 @@ import ar.com.ingenieriaalimentacion.domain.model.survey.SurveyResponseSummary
 import ar.com.ingenieriaalimentacion.domain.model.survey.SurveyResponseTarget
 import ar.com.ingenieriaalimentacion.domain.usecase.food.GetFoodMovementHistoryPageUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.food.ObserveFoodMovementsUseCase
+import ar.com.ingenieriaalimentacion.domain.usecase.measurement.GetMeasurementHistoryPageUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.measurement.ObserveMeasurementsUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.GetCurrentEstablishmentUseCase
 import ar.com.ingenieriaalimentacion.domain.usecase.profile.GetMyEstablishmentsUseCase
@@ -95,8 +97,9 @@ class HomeViewModelTest {
         profileRepo: FakeProfileRepository,
         connectivity: FakeConnectivityObserver = FakeConnectivityObserver(initial = true),
     ): HomeViewModel {
-        val coordinator = SyncCoordinator(emptyList(), connectivity, AppScope())
+        val coordinator = SyncCoordinator(emptyList(), connectivity, AppScope(), inactiveSessionLifecycle())
         return HomeViewModel(
+            getMeasurementHistory = GetMeasurementHistoryPageUseCase(measurementRepo),
             getFoodMovementHistory = GetFoodMovementHistoryPageUseCase(foodMovementRepo),
             observeSubjectUploads = ObserveSubjectUploadsUseCase(subjectRepo),
             observeMeasurements = ObserveMeasurementsUseCase(measurementRepo),
@@ -110,6 +113,23 @@ class HomeViewModelTest {
             connectivity = connectivity,
             now = { 0L },
         )
+    }
+
+    @Test
+    fun `a failing history refresh neither crashes nor stops the next reconnect refresh`() = runTest(dispatcher) {
+        val measurementRepo = FakeMeasurementHistoryRepository().apply {
+            loadFailure = IllegalStateException("database is locked")
+        }
+        val connectivity = FakeConnectivityObserver(initial = true)
+        viewModel(measurementRepo = measurementRepo, profileRepo = FakeProfileRepository(), connectivity = connectivity)
+        advanceUntilIdle()
+        assertEquals(listOf(1), measurementRepo.pageRequests)
+
+        connectivity.set(false)
+        advanceUntilIdle()
+        connectivity.set(true)
+        advanceUntilIdle()
+        assertEquals(listOf(1, 1), measurementRepo.pageRequests)
     }
 
     private suspend fun ReceiveTurbine<HomeState>.awaitState(

@@ -1,21 +1,34 @@
 package ar.com.ingenieriaalimentacion.domain.util
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
+import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
+import ar.com.ingenieriaalimentacion.domain.model.food.baseMeasure
+import ar.com.ingenieriaalimentacion.domain.model.food.basePerMeasure
 
 private data class PrintedUnit(val base: FoodUnit, val extraScale: Int)
-private val decimalText = Regex("^[0-9]+(\\.[0-9]+)?$")
+
+/** Entry measure a receipt's printed unit text names, or null for any token not in the table. */
+fun printedEntryMeasure(rawUnitText: String?): EntryMeasure? =
+    when (rawUnitText?.trim()?.lowercase()?.removeSuffix(".")) {
+        "kg", "kilo", "kilos", "kilogramo", "kilogramos" -> EntryMeasure.Kilogramos
+        "g", "gr", "gramo", "gramos" -> EntryMeasure.Gramos
+        "l", "lt", "lts", "litro", "litros" -> EntryMeasure.Litros
+        "ml", "mililitro", "mililitros" -> EntryMeasure.Mililitros
+        "u", "un", "unidad", "unidades" -> EntryMeasure.Unidades
+        else -> null
+    }
 
 /** Returns a suggestion only when the printed measurement converts exactly into the food's base unit. */
 fun exactReceiptPrefill(rawQuantity: String?, rawUnitText: String?, baseUnit: FoodUnit): String? {
     val raw = rawQuantity?.trim() ?: return null
-    if (raw.length > 64 || !decimalText.matches(raw)) return null
-    val token = rawUnitText?.trim()?.lowercase()?.removeSuffix(".") ?: return null
-    val printed = when (token) {
-        "kg", "kilo", "kilos", "kilogramo", "kilogramos" -> PrintedUnit(FoodUnit.Kilogramos, 0)
-        "g", "gr", "gramo", "gramos" -> PrintedUnit(FoodUnit.Kilogramos, 3)
-        "l", "lt", "lts", "litro", "litros" -> PrintedUnit(FoodUnit.Litros, 0)
-        "ml", "mililitro", "mililitros" -> PrintedUnit(FoodUnit.Litros, 3)
-        "u", "un", "unidad", "unidades" -> PrintedUnit(FoodUnit.Unidades, 0)
+    if (!isPlainDecimal(raw)) return null
+    val printed = when (printedEntryMeasure(rawUnitText)) {
+        EntryMeasure.Kilogramos -> PrintedUnit(FoodUnit.Kilogramos, 0)
+        EntryMeasure.Gramos -> PrintedUnit(FoodUnit.Kilogramos, 3)
+        EntryMeasure.Litros -> PrintedUnit(FoodUnit.Litros, 0)
+        EntryMeasure.Mililitros -> PrintedUnit(FoodUnit.Litros, 3)
+        EntryMeasure.Unidades -> PrintedUnit(FoodUnit.Unidades, 0)
         else -> return null
     }
     if (printed.base != baseUnit) return null
@@ -38,4 +51,46 @@ fun exactReceiptPrefill(rawQuantity: String?, rawUnitText: String?, baseUnit: Fo
         else -> digits.padStart(scale, '0')
     }
     return if (scale == 0) whole else "$whole.$remainder"
+}
+
+/** A receipt line's suggested entry: the [quantity] to show and the [measure] it is typed in. */
+data class ReceiptMeasurePrefill(val measure: EntryMeasure, val quantity: String)
+
+/**
+ * Suggests the entry for a receipt line whose food is known.
+ *
+ * When the printed unit is a measure the food advertises in [measures] (other than its base), the
+ * printed number is kept verbatim in that measure ("500 g" stays 500 gramos), provided it is a valid
+ * entry and converts to a registrable amount. Otherwise it falls back to [exactReceiptPrefill] in
+ * the base measure; null when neither applies.
+ */
+fun receiptMeasurePrefill(
+    rawQuantity: String?,
+    rawUnitText: String?,
+    baseUnit: FoodUnit,
+    measures: List<FoodMeasure>,
+): ReceiptMeasurePrefill? {
+    val printed = printedEntryMeasure(rawUnitText)
+    val raw = rawQuantity?.trim()
+    if (printed != null && printed != baseUnit.baseMeasure && raw != null) {
+        val factor = measures.basePerMeasure(printed)
+        val quantity = normalizedEntryQuantity(raw, printed)
+        if (factor != null && quantity != null &&
+            previewBaseQuantity(quantity, factor, baseUnit) is BaseQuantityPreview.Converted
+        ) {
+            return ReceiptMeasurePrefill(printed, quantity)
+        }
+    }
+    return exactReceiptPrefill(rawQuantity, rawUnitText, baseUnit)
+        ?.let { ReceiptMeasurePrefill(baseUnit.baseMeasure, it) }
+}
+
+/** [raw] without redundant zeros, or null unless [sanitizeForMeasure] accepts it as a positive entry. */
+private fun normalizedEntryQuantity(raw: String, measure: EntryMeasure): String? {
+    if (!isPlainDecimal(raw)) return null
+    val whole = raw.substringBefore('.').trimStart('0').ifEmpty { "0" }
+    val fraction = raw.substringAfter('.', "").trimEnd('0')
+    if (whole == "0" && fraction.isEmpty()) return null
+    val normalized = if (fraction.isEmpty()) whole else "$whole.$fraction"
+    return normalized.takeIf { sanitizeForMeasure(it, measure) == it }
 }

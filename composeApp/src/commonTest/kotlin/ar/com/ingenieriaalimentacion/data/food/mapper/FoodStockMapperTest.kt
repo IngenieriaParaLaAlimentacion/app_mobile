@@ -1,9 +1,13 @@
 package ar.com.ingenieriaalimentacion.data.food.mapper
 
+import ar.com.ingenieriaalimentacion.data.food.dto.FoodMeasureDto
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodStockItemDto
 import ar.com.ingenieriaalimentacion.data.food.dto.IdentifierRefDto
 import ar.com.ingenieriaalimentacion.data.food.dto.PaginatedFoodStockResponse
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
+import ar.com.ingenieriaalimentacion.domain.model.food.FoodMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodUnit
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,12 +25,14 @@ class FoodStockMapperTest {
         unit: String = "kilogramos",
         quantity: String = "10.000",
         updatedAt: String? = "2026-09-02T10:15:33.412000Z",
+        measures: List<FoodMeasureDto>? = null,
     ) = FoodStockItemDto(
         food = IdentifierRefDto(id = foodId, name = foodName),
         category = IdentifierRefDto(id = categoryId, name = categoryName),
         unit = unit,
         quantity = quantity,
         updatedAt = updatedAt,
+        measures = measures,
     )
 
     private fun response(
@@ -97,6 +103,22 @@ class FoodStockMapperTest {
     @Test
     fun `a missing updated_at becomes null`() {
         assertNull(itemDto(updatedAt = null).toDomain().updatedAtMillis)
+    }
+
+    @Test
+    fun `measures map against the row's base unit, and absent measures map to none`() {
+        val item = itemDto(
+            measures = listOf(
+                FoodMeasureDto("kilogramos", JsonPrimitive("1")),
+                FoodMeasureDto("unidades", JsonPrimitive("0.2")),
+            ),
+        ).toDomain()
+
+        assertEquals(
+            listOf(FoodMeasure(EntryMeasure.Kilogramos, "1"), FoodMeasure(EntryMeasure.Unidades, "0.2")),
+            item.measures,
+        )
+        assertTrue(itemDto().toDomain().measures.isEmpty())
     }
 
     @Test

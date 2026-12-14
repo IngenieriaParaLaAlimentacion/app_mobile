@@ -3,7 +3,9 @@ package ar.com.ingenieriaalimentacion.data.food
 import ar.com.ingenieriaalimentacion.data.food.dto.FOOD_NOT_FOUND_TYPE
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodIntakeProblem
 import ar.com.ingenieriaalimentacion.data.food.dto.FoodIntakeRequest
+import ar.com.ingenieriaalimentacion.data.food.dto.ROUNDS_TO_ZERO_REASON
 import ar.com.ingenieriaalimentacion.data.food.dto.ReceiptProposalDto
+import ar.com.ingenieriaalimentacion.data.food.dto.UNCONVERTIBLE_QUANTITY_TYPE
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptError
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptFailure
 import ar.com.ingenieriaalimentacion.domain.model.food.ReceiptPhoto
@@ -52,19 +54,26 @@ class ReceiptIntakeApi(private val client: HttpClient, private val json: Json) {
     }
 
     private suspend fun HttpResponse.toReceiptFailure(): ReceiptFailure {
-        val type = runCatching { body<FoodIntakeProblem>().type }.getOrNull()
+        val problem = runCatching { body<FoodIntakeProblem>() }.getOrNull()
+        val type = problem?.type
+        val unconvertibleFoodId = problem?.foodId?.takeIf { type == UNCONVERTIBLE_QUANTITY_TYPE }
         val kind = when (status.value) {
             401 -> ReceiptError.Unauthorized
             403 -> ReceiptError.AccessDenied
             404 -> if (type == FOOD_NOT_FOUND_TYPE) ReceiptError.FoodNotFound else ReceiptError.EstablishmentNotFound
-            400, 422 -> when (type) {
-                "/errors/unsupported-image-type" -> ReceiptError.InvalidImage
-                "/errors/image-content-mismatch" -> ReceiptError.MismatchedContent
-                "/errors/image-too-large" -> ReceiptError.TooLarge
+            400, 422 -> when {
+                type == "/errors/unsupported-image-type" -> ReceiptError.InvalidImage
+                type == "/errors/image-content-mismatch" -> ReceiptError.MismatchedContent
+                type == "/errors/image-too-large" -> ReceiptError.TooLarge
+                unconvertibleFoodId != null -> ReceiptError.UnconvertibleQuantity
                 else -> ReceiptError.InvalidData
             }
             else -> ReceiptError.Retryable
         }
-        return ReceiptFailure(kind)
+        return ReceiptFailure(
+            kind = kind,
+            foodId = unconvertibleFoodId.takeIf { kind == ReceiptError.UnconvertibleQuantity },
+            roundsToZero = problem?.reason == ROUNDS_TO_ZERO_REASON,
+        )
     }
 }

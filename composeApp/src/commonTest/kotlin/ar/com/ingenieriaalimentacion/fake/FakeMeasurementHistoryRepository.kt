@@ -18,8 +18,12 @@ class FakeMeasurementHistoryRepository : MeasurementHistoryRepository {
 
     override fun observeLocalMerged(): Flow<List<MeasurementHistoryEntry>> = merged
 
+    /** Thrown (not returned) by [loadPage], like a local database failure. */
+    var loadFailure: Exception? = null
+
     override suspend fun loadPage(page: Int, pageSize: Int): Result<MeasurementHistoryPage> {
         pageRequests += page
+        loadFailure?.let { throw it }
         return pageResultsByPage[page] ?: pageResult
     }
 }

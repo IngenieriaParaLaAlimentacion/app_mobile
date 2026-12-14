@@ -1,7 +1,10 @@
 package ar.com.ingenieriaalimentacion.data.food
 
+import ar.com.ingenieriaalimentacion.fake.activeSessionLifecycle
 import ar.com.ingenieriaalimentacion.data.activity.local.ActivityItemType
 import ar.com.ingenieriaalimentacion.data.activity.local.CachedActivityRow
+import ar.com.ingenieriaalimentacion.domain.model.food.EnteredQuantity
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
 import ar.com.ingenieriaalimentacion.fake.FakeActivityLocalStore
 import io.ktor.client.HttpClient
@@ -22,6 +25,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FoodMovementHistoryRepositoryImplTest {
@@ -33,7 +38,7 @@ class FoodMovementHistoryRepositoryImplTest {
     private val requests = mutableListOf<HttpRequestData>()
 
     /** `null` means the single request fails, exercising the offline-fallback branches. */
-    private fun repository(body: String?): FoodMovementHistoryRepositoryImpl {
+    private suspend fun repository(body: String?): FoodMovementHistoryRepositoryImpl {
         val engine = MockEngine { request ->
             requests += request
             if (body == null) {
@@ -50,7 +55,7 @@ class FoodMovementHistoryRepositoryImplTest {
             install(ContentNegotiation) { json(json) }
             defaultRequest { url("https://api.example.com/") }
         }
-        return FoodMovementHistoryRepositoryImpl(FoodMovementActivityApi(client), cache, json)
+        return FoodMovementHistoryRepositoryImpl(FoodMovementActivityApi(client), cache, json, activeSessionLifecycle())
     }
 
     private fun movementJson(direction: String, id: String, occurredAt: String) = """
@@ -198,6 +203,25 @@ class FoodMovementHistoryRepositoryImplTest {
         assertEquals(false, intake.isRecurring)
         assertEquals(null, outflow.originType)
         assertEquals(null, outflow.isRecurring)
+    }
+
+    @Test
+    fun `entered survives the cache round trip and a legacy payload without it still decodes`() = runTest {
+        val withEntered = intake1.replace(
+            "\"quantity\": 1 }",
+            "\"quantity\": 0.6, \"entered\": { \"quantity\": \"3\", \"measure\": \"unidades\" } }",
+        )
+        repository(page(1, 1, withEntered)).getPage(1, 20).getOrThrow()
+
+        val cachedRow = cache.getPage(ActivityItemType.FOOD_INTAKE, 20, 0).single()
+        val line = repository(null).observeLocalMerged().first().single().lines.single()
+        assertEquals(EnteredQuantity("3", EntryMeasure.Unidades), line.entered)
+
+        // A payload cached before `entered` existed has no such key at all.
+        val legacyJson = cachedRow.payloadJson.replace(Regex(",\"entered\":\\{[^}]*\\}"), "")
+        assertFalse(legacyJson.contains("entered"), legacyJson)
+        cache.upsertPage(ActivityItemType.FOOD_INTAKE, listOf(cachedRow.copy(payloadJson = legacyJson)))
+        assertNull(repository(null).observeLocalMerged().first().single().lines.single().entered)
     }
 
     @Test

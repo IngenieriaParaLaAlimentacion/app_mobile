@@ -15,17 +15,21 @@ import kotlin.time.Instant
  * An unparseable `updated_at` becomes null rather than "now": the row is still real stock and must
  * render; only its timestamp line is dropped.
  */
-internal fun FoodStockItemDto.toDomain(): FoodStockItem = FoodStockItem(
-    foodId = food.id,
-    foodName = food.name,
-    categoryId = category.id,
-    categoryName = category.name,
-    unit = unit.toFoodUnit(),
-    quantity = quantity,
-    updatedAtMillis = updatedAt?.let {
-        runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull()
-    },
-)
+internal fun FoodStockItemDto.toDomain(): FoodStockItem {
+    val baseUnit = unit.toFoodUnit()
+    return FoodStockItem(
+        foodId = food.id,
+        foodName = food.name,
+        categoryId = category.id,
+        categoryName = category.name,
+        unit = baseUnit,
+        quantity = quantity,
+        updatedAtMillis = updatedAt?.let {
+            runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull()
+        },
+        measures = measures.toDomainMeasures(baseUnit),
+    )
+}
 
 /**
  * `total_pages`, not `items.size >= pageSize`: the envelope is authoritative and the heuristic costs

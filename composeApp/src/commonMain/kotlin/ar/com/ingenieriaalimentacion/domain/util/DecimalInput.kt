@@ -1,5 +1,7 @@
 package ar.com.ingenieriaalimentacion.domain.util
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
+
 /** Normalizes free-typed decimal input (comma or dot separator, e.g. from a numeric measurement
  *  or survey-question field) to a single-dot, digits-only string as the user types. Shared by
  *  [ar.com.ingenieriaalimentacion.presentation.feature.measurement.create_measurement.MeasurementViewModel]
@@ -27,9 +29,20 @@ fun sanitizeQuantityInput(raw: String): String {
     return "$head.$tail"
 }
 
-/** Digits only, capped at the same ceiling — for foods whose `base_unit` is `unidades`. */
+/** Digits only, capped at the same ceiling — for a quantity typed in `unidades`. */
 fun sanitizeIntegerInput(raw: String): String =
     raw.filter(Char::isDigit).take(MAX_QUANTITY_INTEGER_DIGITS)
+
+/** Sanitizes a keystroke for [measure]: digits only for `unidades`, else a 7+3 decimal. */
+fun sanitizeForMeasure(raw: String, measure: EntryMeasure): String =
+    if (measure == EntryMeasure.Unidades) sanitizeIntegerInput(raw) else sanitizeQuantityInput(raw)
+
+private const val MAX_DECIMAL_TEXT_LENGTH = 64
+private val plainDecimal = Regex("^[0-9]+(\\.[0-9]+)?$")
+
+/** `true` for an unsigned dot-decimal of at most 64 characters ("12", "0.5"); no sign or exponent. */
+fun isPlainDecimal(text: String): Boolean =
+    text.length <= MAX_DECIMAL_TEXT_LENGTH && plainDecimal.matches(text)
 
 const val MAX_QUANTITY_INTEGER_DIGITS = 7
 const val MAX_QUANTITY_DECIMALS = 3

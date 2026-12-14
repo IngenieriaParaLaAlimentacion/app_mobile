@@ -1,5 +1,6 @@
 package ar.com.ingenieriaalimentacion.presentation.feature.food.create_food_intake
 
+import ar.com.ingenieriaalimentacion.domain.model.food.EntryMeasure
 import ar.com.ingenieriaalimentacion.domain.model.food.Food
 import ar.com.ingenieriaalimentacion.domain.model.food.FoodIntakeOrigin
 
@@ -18,6 +19,7 @@ sealed interface CreateFoodIntakeAction {
     /** Lines are addressed by food id, not index — the list mutates while fields hold focus. */
     data class LineQuantityChanged(val foodId: String, val value: String) : CreateFoodIntakeAction
     data class LineQuantityFocusChanged(val foodId: String, val focused: Boolean) : CreateFoodIntakeAction
+    data class LineMeasureSelected(val foodId: String, val measure: EntryMeasure) : CreateFoodIntakeAction
     data class LineRemoved(val foodId: String) : CreateFoodIntakeAction
 
     data object Submit : CreateFoodIntakeAction

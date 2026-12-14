@@ -119,6 +119,24 @@ class FoodMovementActivityApiTest {
     }
 
     @Test
+    fun `decodes a line with entered and leaves it null when absent`() = runTest {
+        val withEntered = intakePage("0.600").replace(
+            "\"quantity\": 0.600 }",
+            "\"quantity\": 0.600, \"entered\": { \"quantity\": \"3\", \"measure\": \"unidades\" } }",
+        )
+
+        val entered = requireNotNull(
+            requireNotNull(api { respondPage(this, withEntered) }.list(page = 1, pageSize = 20)
+                .items.single().foodIntake).items.single().entered,
+        )
+        assertEquals("3", entered.quantity?.content)
+        assertEquals("unidades", entered.measure)
+
+        val legacy = api { respondPage(this, intakePage("0.600")) }.list(page = 1, pageSize = 20)
+        assertNull(requireNotNull(legacy.items.single().foodIntake).items.single().entered)
+    }
+
+    @Test
     fun `decodes quantity sent as a string just as well`() = runTest {
         val movementApi = api { respondPage(this, intakePage("\"0.750\"")) }
 

@@ -61,6 +61,7 @@ fun AlInput(
     val isFocused by interactionSource.collectIsFocusedAsState()
     var fieldCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var scrollViewport by remember { mutableStateOf<InputScrollViewport?>(null) }
+    var inputGroup by remember { mutableStateOf<InputGroup?>(null) }
     var hasFocusedOnce by remember { mutableStateOf(false) }
 
     LaunchedEffect(isFocused) {
@@ -74,7 +75,8 @@ fun AlInput(
         // The IME shrinks the viewport over several frames after isImeVisible flips, so the first
         // scroll can be clamped by a short form; maxValue grows as it shrinks, which re-runs it.
         val maxScroll = scrollState.maxValue
-        LaunchedEffect(isFocused, isImeVisible, scrollState, fieldCoordinates, viewportCoordinates, maxScroll) {
+        val group = inputGroup?.coordinates
+        LaunchedEffect(isFocused, isImeVisible, scrollState, fieldCoordinates, viewportCoordinates, maxScroll, group) {
             val field = fieldCoordinates
             val viewport = viewportCoordinates
             if (
@@ -83,7 +85,8 @@ fun AlInput(
             ) {
                 // Use unclipped coordinates relative to the viewport. Root bounds include
                 // the toolbar/safe area and would scroll the focused field above the form.
-                val offset = viewport.localPositionOf(field, Offset.Zero).y + scrollState.value
+                val anchor = group?.takeIf { it.isAttached && it.size.height <= viewport.size.height } ?: field
+                val offset = viewport.localPositionOf(anchor, Offset.Zero).y + scrollState.value
                 scrollState.animateScrollTo(offset.roundToInt().coerceAtLeast(0))
             }
         }
@@ -95,7 +98,10 @@ fun AlInput(
             .then(
                 if (scrollState != null) {
                     Modifier
-                        .modifierLocalConsumer { scrollViewport = ModifierLocalInputScrollViewport.current }
+                        .modifierLocalConsumer {
+                            scrollViewport = ModifierLocalInputScrollViewport.current
+                            inputGroup = ModifierLocalInputGroup.current
+                        }
                         .onGloballyPositioned { fieldCoordinates = it }
                 } else {
                     Modifier

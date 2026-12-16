@@ -2,6 +2,7 @@ package ar.com.ingenieriaalimentacion.core.design_system.components.input
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,8 @@ fun AlAutocompleteInput(
     errorText: String? = null,
     onRetry: (() -> Unit)? = null,
     footer: String? = null,
+    scrollState: ScrollState? = null,
+    isImeVisible: Boolean = false,
     onFocusChange: (Boolean) -> Unit = {},
 ) {
     Column(
@@ -80,6 +83,7 @@ fun AlAutocompleteInput(
             label = label,
             placeholder = placeholder,
             enabled = enabled,
+            scrollState = scrollState, isImeVisible = isImeVisible,
             onFocusChange = onFocusChange,
             trailingIcon = {
                 Icon(

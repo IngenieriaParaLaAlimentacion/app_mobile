@@ -12,13 +12,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.jetbrains.compose.resources.vectorResource
+import ingenieria_alimentacion.composeapp.generated.resources.ic_mingcute_camera_2_line
+import ar.com.ingenieriaalimentacion.core.design_system.components.toast.AlToast
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,10 +78,15 @@ fun FoodOverviewScreenRoot(
             viewModel.clearDestination()
         }
     }
+    var confirmation by remember { mutableStateOf<String?>(null) }
     RefreshOnNavResult(savedStateHandle, FOOD_MOVEMENT_CREATED_RESULT) {
+        confirmation = "Movimiento guardado"
         viewModel.refreshAfterMutation()
     }
-    FoodOverviewScreen(state, viewModel::onAction)
+    Box(Modifier.fillMaxSize()) {
+        FoodOverviewScreen(state, viewModel::onAction)
+        AlToast(message = confirmation, onDismiss = { confirmation = null }, modifier = Modifier.safeDrawingPadding())
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,7 +149,7 @@ private fun FoodOverviewContent(
         item { OverviewSectionHeading("Movimientos de alimentos", Modifier.gutter().padding(bottom = AlTheme.spacing.md)) }
         item { OverviewActions(onAction) }
         item {
-            OverviewSectionHeading("Planificar comidas", Modifier.gutter().padding(top = AlTheme.spacing.xl, bottom = AlTheme.spacing.md))
+            OverviewSectionHeading("Planificar comidas", Modifier.gutter().padding(top = AlTheme.spacing.lg, bottom = AlTheme.spacing.md))
             Box(Modifier.gutter()) {
                 AlCard(modifier = Modifier.fillMaxWidth(), contentPadding = 0.dp) {
                     AlListRow(
@@ -375,14 +387,18 @@ private fun IntakeButton(modifier: Modifier, onAction: (FoodOverviewAction) -> U
     AlButton(
         modifier = modifier.heightIn(min = 48.dp),
         onClick = { onAction(FoodOverviewAction.IntakeClick) },
-    ) { Text("Registrar ingreso") }
+    ) { Text("Ingreso manual") }
 }
 
 @Composable
 private fun ReceiptIntakeButton(modifier: Modifier, onAction: (FoodOverviewAction) -> Unit) {
     AlButton(modifier = modifier.heightIn(min = 48.dp),
         onClick = { onAction(FoodOverviewAction.ReceiptIntakeClick) },
-        variant = AlButtonVariant.Outline) { Text("Registrar con recibo") }
+        variant = AlButtonVariant.Outline) {
+        Icon(vectorResource(Res.drawable.ic_mingcute_camera_2_line), contentDescription = null,
+            modifier = Modifier.size(20.dp))
+        Text("Registrar con recibo", modifier = Modifier.padding(start = AlTheme.spacing.sm))
+    }
 }
 
 @Composable

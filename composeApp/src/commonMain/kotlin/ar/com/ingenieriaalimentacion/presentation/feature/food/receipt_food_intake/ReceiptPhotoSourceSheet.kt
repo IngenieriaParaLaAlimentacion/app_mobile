@@ -3,6 +3,8 @@ package ar.com.ingenieriaalimentacion.presentation.feature.food.receipt_food_int
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -31,14 +33,14 @@ fun ReceiptPhotoSourceSheet(
         }
     }
     AlBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().padding(AlTheme.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.md)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = AlTheme.spacing.md).padding(bottom = AlTheme.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
             Text("Elegir foto del recibo", style = AlTheme.typography.subtitle,
                 color = AlTheme.colors.textBase)
             AlButton(onClick = { select(ReceiptCaptureSource.Camera) },
-                modifier = Modifier.fillMaxWidth()) { Text("Tomar foto") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Tomar foto") }
             AlButton(onClick = { select(ReceiptCaptureSource.Gallery) },
-                modifier = Modifier.fillMaxWidth(), variant = AlButtonVariant.Outline) {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), variant = AlButtonVariant.Outline) {
                 Text("Elegir de galería")
             }
         }

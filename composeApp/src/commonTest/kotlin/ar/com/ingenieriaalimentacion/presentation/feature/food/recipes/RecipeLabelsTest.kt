@@ -31,6 +31,22 @@ class RecipeLabelsTest {
     }
 
     @Test
+    fun `recipe differences keep decimal comma direction and unit together`() {
+        assertEquals(
+            "Energía: faltan 0,2\u00a0kcal.",
+            shortfallMessage(RecipeShortfall("stock_insufficient", "energy", 0.2, "kcal")),
+        )
+        assertEquals(
+            "Proteínas: 1580,5\u00a0kcal sobre el máximo.",
+            shortfallMessage(RecipeShortfall("macro_above_max", "proteinas", 1580.5, "kcal")),
+        )
+        assertEquals(
+            "Leche, yogur y quesos: faltan 8399,9\u00a0g.",
+            shortfallMessage(RecipeShortfall("gapa_group_below_min", "leche_yogur_y_quesos", 8399.9, "g")),
+        )
+    }
+
+    @Test
     fun `history dates use local time across UTC midnight`() {
         assertEquals(
             "2026-10-17",

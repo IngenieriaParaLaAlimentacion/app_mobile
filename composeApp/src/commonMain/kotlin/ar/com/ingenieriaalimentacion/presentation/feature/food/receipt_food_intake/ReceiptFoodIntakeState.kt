@@ -56,6 +56,29 @@ data class ReceiptFoodIntakeState(
     val showDiscardDialog: Boolean = false,
     val error: String? = null,
 ) {
+    val reviewedCount get() = lines.count { it.reviewed }
+
+    val reviewHint: String?
+        get() = when {
+            !isOnline -> "Necesitás conexión para guardar"
+            selectedEstablishment == null -> "Falta el establecimiento"
+            !date.isValid || date.value.isBlank() -> "Revisá la fecha de recepción"
+            originType == null -> "Elegí el origen del alimento"
+            isRecurring == null -> "Elegí el tipo de aporte"
+            lines.isEmpty() -> "Agregá un alimento"
+            reviewedCount < lines.size -> {
+                val pending = lines.first { !it.reviewed }
+                val name = pending.description ?: pending.food?.name
+                if (name.isNullOrBlank()) "Revisá los alimentos" else "Falta revisar $name"
+            }
+            !comments.isValid -> "Revisá los comentarios"
+            else -> null
+        }
+
+    val saved get() = submissionLocked && !isSubmitting && submitFailureKind == null
+
+    val readyToSave get() = canSubmit && reviewHint == null
+
     val canSubmit get() = step == ReceiptStep.Review && !isSubmitting && isOnline &&
         selectedEstablishment != null && lines.isNotEmpty() && !submissionLocked
 }

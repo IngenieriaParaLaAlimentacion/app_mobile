@@ -241,7 +241,11 @@ private fun StockBody(
 internal fun StockRow(item: FoodStockItem) {
     AlListRow(
         title = item.foodName,
-        subtitle = item.categoryName,
+        subtitle = when (item.categoryName) {
+            "Legumbres, cereales, papa, choclo, batata, pan y pastas" -> "Legumbres, cereales y tubérculos"
+            "Alimentos de locales de comidas rápidas" -> "Comidas rápidas"
+            else -> item.categoryName
+        },
         // No onClick: there is no stock-detail screen in this story, and the chevron would promise
         // one. (`/stock/{food_id}/movements` exists on the backend but is out of scope.)
         // 6/10, not a flat 8/8: Work Sans's ascent makes even padding read top-heavy here. The

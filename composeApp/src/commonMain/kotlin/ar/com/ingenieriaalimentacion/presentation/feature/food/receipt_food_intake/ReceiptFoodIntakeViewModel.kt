@@ -355,7 +355,7 @@ class ReceiptFoodIntakeViewModel(
 
     private fun sendPending(value: Pending) {
         if (state.value.isSubmitting || !state.value.isOnline) return
-        _state.update { it.copy(isSubmitting = true, submissionLocked = true, error = null) }
+        _state.update { it.copy(isSubmitting = true, submissionLocked = true, submitFailureKind = null, error = null) }
         viewModelScope.launch {
             confirm(value.intake, value.source, value.photo).fold(
                 onSuccess = { pending = null; _state.update { it.copy(isSubmitting = false,

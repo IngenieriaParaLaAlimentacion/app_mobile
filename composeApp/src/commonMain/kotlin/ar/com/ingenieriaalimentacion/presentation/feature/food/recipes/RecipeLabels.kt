@@ -48,12 +48,12 @@ internal fun gapaLabel(value: String) =
     }
 
 internal fun shortfallMessage(value: RecipeShortfall): String {
-    val amount = "${recipeNumber(value.amount)} ${value.unit}"
+    val amount = "${recipeNumber(value.amount)}\u00a0${value.unit}"
     return when (value.kind) {
-        "stock_insufficient" -> "Faltan $amount para alcanzar la energía prevista."
-        "macro_below_min" -> "${nutrientLabel(value.subject)}: $amount por debajo del objetivo."
-        "macro_above_max" -> "${nutrientLabel(value.subject)}: $amount por encima del objetivo."
-        "gapa_group_below_min" -> "${gapaLabel(value.subject)}: faltan $amount para el objetivo."
+        "stock_insufficient" -> "Energía: faltan $amount."
+        "macro_below_min" -> "${nutrientLabel(value.subject)}: faltan $amount."
+        "macro_above_max" -> "${nutrientLabel(value.subject)}: $amount sobre el máximo."
+        "gapa_group_below_min" -> "${gapaLabel(value.subject)}: faltan $amount."
         else -> "Hay un objetivo nutricional sin cumplir ($amount)."
     }
 }

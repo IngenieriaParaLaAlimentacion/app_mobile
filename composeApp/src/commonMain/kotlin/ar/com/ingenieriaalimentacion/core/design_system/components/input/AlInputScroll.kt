@@ -15,6 +15,21 @@ import androidx.compose.ui.modifier.modifierLocalProvider
 
 internal val ModifierLocalInputScrollViewport = modifierLocalOf<InputScrollViewport?> { null }
 
+internal val ModifierLocalInputGroup = modifierLocalOf<InputGroup?> { null }
+
+internal class InputGroup {
+    var coordinates by mutableStateOf<LayoutCoordinates?>(null)
+}
+
+/** Keep a related set of fields together when the whole group fits above the keyboard. */
+@Composable
+fun Modifier.alInputGroup(): Modifier {
+    val group = remember { InputGroup() }
+    return this
+        .modifierLocalProvider(ModifierLocalInputGroup) { group }
+        .onGloballyPositioned { group.coordinates = it }
+}
+
 internal class InputScrollViewport(val scrollState: ScrollState) {
     var coordinates by mutableStateOf<LayoutCoordinates?>(null)
 }

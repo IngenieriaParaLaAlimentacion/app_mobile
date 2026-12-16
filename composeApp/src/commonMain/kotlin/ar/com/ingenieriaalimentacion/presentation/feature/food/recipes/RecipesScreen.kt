@@ -13,7 +13,11 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.sp
+import ar.com.ingenieriaalimentacion.core.design_system.components.input.alInputScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,7 +80,7 @@ fun RecipesScreen(state: RecipesState, onAction: (RecipesAction) -> Unit) {
         onAction(RecipesAction.BackClick)
     }
     AlScaffold {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().imePadding()) {
             AlBackTopAppBar(
                 title = when {
                     state.detail != null -> "Volver a preparar"
@@ -87,10 +91,9 @@ fun RecipesScreen(state: RecipesState, onAction: (RecipesAction) -> Unit) {
             )
             Column(
                 Modifier.fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .imePadding()
+                    .alInputScroll(scrollState)
                     .padding(AlTheme.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.md),
             ) {
                 when {
                     state.isLoading -> Spinner()
@@ -164,7 +167,7 @@ fun RecipesScreen(state: RecipesState, onAction: (RecipesAction) -> Unit) {
                                     }
                                 }
                                 when (state.tab) {
-                                    RecipesTab.Generate -> GenerateContent(state, onAction)
+                                    RecipesTab.Generate -> GenerateContent(state, listScroll, onAction)
                                     RecipesTab.History -> HistoryContent(state, onAction)
                                 }
                             }
@@ -190,17 +193,21 @@ fun RecipesScreen(state: RecipesState, onAction: (RecipesAction) -> Unit) {
 }
 
 @Composable
-private fun GenerateContent(state: RecipesState, onAction: (RecipesAction) -> Unit) {
+private fun GenerateContent(state: RecipesState, scroll: ScrollState, onAction: (RecipesAction) -> Unit) {
     val request = state.request
+    val focusManager = LocalFocusManager.current
+    val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     if (state.isEditingRequest || request == null) {
         AlCard(Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.lg)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.md)) {
                 Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
-                    Text("¿Qué vamos a preparar?", style = AlTheme.typography.title, color = AlTheme.colors.textBase)
-                    Text("Buscamos recetas con los alimentos disponibles en tu establecimiento.", style = AlTheme.typography.body, color = AlTheme.colors.textMuted)
+                    Text("¿Qué vamos a preparar?", style = recipeTitle(), color = AlTheme.colors.textBase)
+                    Text("Usamos el stock del establecimiento.", style = AlTheme.typography.body, color = AlTheme.colors.textMuted)
                 }
                 AlInput(
                     value = state.children.value,
+                    scrollState = scroll,
+                    isImeVisible = ime,
                     onValueChange = { onAction(RecipesAction.ChildrenChanged(it)) },
                     label = "¿Cuántos chicos comen hoy?",
                     required = true,
@@ -226,11 +233,15 @@ private fun GenerateContent(state: RecipesState, onAction: (RecipesAction) -> Un
                     }
                 }
                 AlButton(
-                    onClick = { onAction(RecipesAction.Generate) },
+                    onClick = {
+                        focusManager.clearFocus()
+                        onAction(RecipesAction.Generate)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     enabled = state.canGenerate,
                     loading = state.isGenerating,
                     fullWidth = true,
-                ) { Text("Buscar recetas") }
+                ) { Text(if (state.isGenerating) "Buscando…" else "Buscar recetas") }
             }
         }
     } else {
@@ -255,8 +266,8 @@ private fun GenerateContent(state: RecipesState, onAction: (RecipesAction) -> Un
     }
     request?.let {
         Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
-            Text("Propuestas para hoy", style = AlTheme.typography.title, color = AlTheme.colors.textBase)
-            Text("${request.proposals.size} ${if (request.proposals.size == 1) "opción" else "opciones"} para comparar. Consultar una receta no modifica el stock.", style = AlTheme.typography.body, color = AlTheme.colors.textMuted)
+            Text("Propuestas para hoy", style = recipeTitle(), color = AlTheme.colors.textBase)
+            Text("${request.proposals.size} ${if (request.proposals.size == 1) "opción" else "opciones"} · Consultar no modifica el stock.", style = AlTheme.typography.label, color = AlTheme.colors.textMuted)
             if (state.isEditingRequest) {
                 Text("Estas propuestas corresponden a ${mealLabel(request.mealType).lowercase()} para ${request.childrenCount} chicos. Buscá nuevamente para aplicar los cambios.", style = AlTheme.typography.caption, color = AlTheme.colors.textMuted)
             }
@@ -275,18 +286,19 @@ private fun GenerateContent(state: RecipesState, onAction: (RecipesAction) -> Un
 @Composable
 private fun RecipeSummaryCard(recipe: RecipeProposal, registered: Boolean, onClick: () -> Unit) {
     AlCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.md)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
             RecipeHeading(recipe, compact = true)
             val observations = recipe.unmetConstraints.size + recipeWarningMessages(recipe.warnings).size
             if (observations > 0) {
                 Text(
-                    "Revisar $observations ${if (observations == 1) "observación" else "observaciones"} antes de preparar",
+                    "$observations ${if (observations == 1) "observación" else "observaciones"}",
                     style = AlTheme.typography.bodyStrong,
                     color = AlTheme.colors.warning,
                 )
             }
             if (registered) Text("Preparación registrada", style = AlTheme.typography.label, color = AlTheme.colors.accent)
-            AlButton(onClick = onClick, fullWidth = true, variant = AlButtonVariant.Outline) { Text("Ver receta") }
+            AlButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp),
+                fullWidth = true, variant = AlButtonVariant.Outline) { Text("Ver receta") }
         }
     }
 }
@@ -386,9 +398,12 @@ private fun HistoryDetail(state: RecipesState, onAction: (RecipesAction) -> Unit
 }
 
 @Composable
+private fun recipeTitle() = AlTheme.typography.title.copy(fontSize = 24.sp, lineHeight = 30.sp)
+
+@Composable
 private fun RecipeHeading(recipe: RecipeProposal, compact: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.xs)) {
-        Text(recipe.name, style = if (compact) AlTheme.typography.subtitle else AlTheme.typography.title, color = AlTheme.colors.textBase)
+        Text(recipe.name, style = if (compact) AlTheme.typography.subtitle else recipeTitle(), color = AlTheme.colors.textBase)
         Text("${recipe.portions} porciones · ${recipe.ingredients.size} ingredientes", style = AlTheme.typography.caption, color = AlTheme.colors.textMuted)
         recipe.culturalIdentity?.let { identity ->
             Text(
@@ -423,7 +438,7 @@ private fun RegistrationAction(enabled: Boolean, registered: Boolean = false, on
 internal fun RecipeCard(recipe: RecipeProposal, actions: (@Composable () -> Unit)? = null) {
     var nutritionExpanded by rememberSaveable(recipe.id) { mutableStateOf(false) }
     AlCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.lg)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.md)) {
             RecipeHeading(recipe)
             val observations = recipe.unmetConstraints.map(::shortfallMessage) + recipeWarningMessages(recipe.warnings)
             if (observations.isNotEmpty()) {
@@ -434,7 +449,16 @@ internal fun RecipeCard(recipe: RecipeProposal, actions: (@Composable () -> Unit
                     verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm),
                 ) {
                     Text("Antes de preparar", style = AlTheme.typography.bodyStrong, color = AlTheme.colors.warning)
-                    observations.forEach { Text("• $it", style = AlTheme.typography.body, color = AlTheme.colors.textBase) }
+                    if (recipe.unmetConstraints.isNotEmpty()) {
+                        Text("Diferencias totales para ${recipe.portions} porciones",
+                            style = AlTheme.typography.label, color = AlTheme.colors.textBase)
+                    }
+                    observations.forEach { observation ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
+                            Text("•", style = AlTheme.typography.label, color = AlTheme.colors.warning)
+                            Text(observation, style = AlTheme.typography.label, color = AlTheme.colors.textBase)
+                        }
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.md)) {
@@ -444,10 +468,7 @@ internal fun RecipeCard(recipe: RecipeProposal, actions: (@Composable () -> Unit
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
                     recipe.ingredients.forEach { ingredient ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AlTheme.spacing.md)) {
-                            Text(ingredient.name, modifier = Modifier.weight(1f), style = AlTheme.typography.body, color = AlTheme.colors.textBase)
-                            Text(formatQuantityWithUnit(ingredient.quantity, ingredient.unit), modifier = Modifier.widthIn(max = 140.dp), textAlign = TextAlign.End, style = AlTheme.typography.dataSmall, color = AlTheme.colors.textBase)
-                        }
+                        IngredientRow(ingredient)
                     }
                 }
             }
@@ -485,6 +506,26 @@ internal fun RecipeCard(recipe: RecipeProposal, actions: (@Composable () -> Unit
                 }
             }
             actions?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun IngredientRow(ingredient: RecipeIngredient) {
+    val amount = formatQuantityWithUnit(ingredient.quantity, ingredient.unit).replace(' ', '\u00a0')
+    val amountStyle = AlTheme.typography.data.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 300.dp * LocalDensity.current.fontScale) {
+            Column {
+                Text(ingredient.name, style = AlTheme.typography.body, color = AlTheme.colors.textBase)
+                Text(amount, style = amountStyle, color = AlTheme.colors.textBase)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(AlTheme.spacing.sm)) {
+                Text(ingredient.name, modifier = Modifier.weight(1f),
+                    style = AlTheme.typography.body, color = AlTheme.colors.textBase)
+                Text(amount, style = amountStyle, textAlign = TextAlign.End, color = AlTheme.colors.textBase)
+            }
         }
     }
 }
